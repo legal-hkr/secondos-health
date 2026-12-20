@@ -9,6 +9,8 @@
         <item quantity="one">%s step</item>
         <item quantity="other">%s steps</item>
     </plurals>
+    <string name="date_today_at">today, %s</string>
+    <string name="date_yesterday_at">yesterday, %s</string>
     <string name="label_app_version" translatable="false">%1$s %2$s</string>
     <string name="label_approximate">Approximate values</string>
     <string name="label_average">Average: %s</string>
@@ -21,6 +23,9 @@
     <string name="label_goal">Goal: %s</string>
     <string name="label_height">Height</string>
     <string name="label_location_off">Location off</string>
+    <string name="label_phone">Phone</string>
+    <string name="label_phone_off">Off</string>
+    <string name="label_phone_sent">Sent: %s</string>
     <string name="label_profile_incomplete">Profile – incomplete</string>
     <string name="label_steps">Steps</string>
     <string name="label_today">Today</string>

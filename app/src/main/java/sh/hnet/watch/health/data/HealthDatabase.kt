@@ -1,6 +1,7 @@
 package sh.hnet.watch.health.data
 
 import android.content.Context
+import androidx.room3.AutoMigration
 import androidx.room3.Dao
 import androidx.room3.Database
 import androidx.room3.Entity
@@ -34,6 +35,25 @@ data class Day(@PrimaryKey val day: Long, val steps: Int, val distance: Long, va
 /** What the step ledger must remember between runs of the app: the last reading accounted for – its count, and its time since the watch started. One row. */
 @Entity(tableName = "ledger")
 data class Ledger(@PrimaryKey val id: Int = 0, val count: Long, val elapsed: Long)
+
+/**
+ * What the phone has taken of a quarter of an hour (LOGIKA §29): the quarter by its first minute (minutes since 1970,
+ * UTC) with its steps and their distance as they were when the phone said it had written them down. A quarter whose
+ * minutes now add up to something else is the phone's to get again.
+ */
+@Entity(tableName = "sent")
+data class Sent(@PrimaryKey val quarter: Long, val steps: Int, val distance: Long)
+
+/**
+ * One row: when the phone last took anything (the wall clock's milliseconds), for "Przesłano: dziś, 10:40", and which
+ * phone that was, as the bridge names it ([phone]: a digest of the phone's key) – [Sent] is what that phone has, and
+ * another phone starts with nothing taken.
+ */
+@Entity(tableName = "sync")
+data class Sync(@PrimaryKey val id: Int = 0, val takenAt: Long, val phone: String)
+
+/** A quarter of an hour's steps and distance, added up from its minutes. */
+data class Quarter(val quarter: Long, val steps: Int, val distance: Long)
 
 @Dao
 interface StepDao {
@@ -94,6 +114,67 @@ interface StepDao {
     suspend fun forgetAll() {
         forgetMinutes()
         forgetDays()
+        // What the phone took are steps too. When it last took any is not, and stays
+        forgetSent()
+    }
+
+    // For the phone: the quarters as the minutes have them – from [from], a quarter's first minute: minutes left over
+    // from before, written under a clock that was wrong, are nobody's to send – and what the phone took of them
+    @Query("SELECT (minute / 15) * 15 AS quarter, SUM(steps) AS steps, SUM(distance) AS distance FROM minute WHERE minute >= :from AND minute < :until GROUP BY minute / 15 ORDER BY minute / 15")
+    suspend fun quarters(from: Long, until: Long): List<Quarter>
+
+    @Query("SELECT * FROM sent")
+    suspend fun sent(): List<Sent>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putSent(sent: List<Sent>)
+
+    @Query("DELETE FROM sent WHERE quarter < :before")
+    suspend fun forgetSentBefore(before: Long)
+
+    @Query("DELETE FROM sent")
+    suspend fun forgetSent()
+
+    /** What was taken of quarters that have no minutes left: nothing to compare it with, and steps kept for nothing. */
+    @Query("DELETE FROM sent WHERE NOT EXISTS (SELECT 1 FROM minute WHERE minute.minute >= sent.quarter AND minute.minute < sent.quarter + 15)")
+    suspend fun forgetSentWithoutMinutes()
+
+    @Query("SELECT * FROM sync WHERE id = 0")
+    suspend fun sync(): Sync?
+
+    @Query("DELETE FROM sync")
+    suspend fun forgetSync()
+
+    /**
+     * The quarters are asked for by [phone]. Another phone than the one that took the last has taken nothing: it
+     * gets everything kept (owner's D117), and "Przesłano" starts anew.
+     */
+    @Transaction
+    suspend fun forPhone(phone: String) {
+        val sync = sync() ?: return
+        if (sync.phone != phone) {
+            forgetSent()
+            forgetSync()
+        }
+    }
+
+    @Query("SELECT * FROM sync WHERE id = 0")
+    fun observeSync(): Flow<Sync?>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun put(sync: Sync)
+
+    /**
+     * [phone] has written [taken] down, at [at]: remembered as it was sent – what came since is to be sent again.
+     * Not of quarters whose minutes are gone meanwhile: everything was deleted while the answer was on its way
+     * (review) – their sums would be steps kept after "Usuń wszystkie dane".
+     */
+    @Transaction
+    suspend fun taken(taken: List<Sent>, at: Long, phone: String) {
+        forPhone(phone)
+        putSent(taken)
+        forgetSentWithoutMinutes()
+        put(Sync(takenAt = at, phone = phone))
     }
 
     @Query("SELECT COUNT(*) FROM minute")
@@ -119,10 +200,14 @@ interface StepDao {
         }
         put(ledger)
         forgetMinutesBefore(forgetBefore)
+        // What the phone took of minutes no longer kept has nothing left to be compared with. [forgetBefore] is a
+        // quarter's first minute: a quarter goes whole, or it would be the phone's to get again, shrunken (review)
+        forgetSentBefore(forgetBefore)
     }
 }
 
-@Database(entities = [Minute::class, Day::class, Ledger::class], version = 1)
+// 2: what the phone has taken (sent, sync)
+@Database(entities = [Minute::class, Day::class, Ledger::class, Sent::class, Sync::class], version = 2, autoMigrations = [AutoMigration(from = 1, to = 2)])
 abstract class HealthDatabase : RoomDatabase() {
     abstract fun steps(): StepDao
 

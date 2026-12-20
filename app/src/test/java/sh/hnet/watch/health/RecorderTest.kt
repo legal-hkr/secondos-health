@@ -4,7 +4,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import sh.hnet.watch.health.data.Day
 import sh.hnet.watch.health.data.Minute
+import sh.hnet.watch.health.data.Quarter
 import sh.hnet.watch.health.data.Recorder
+import sh.hnet.watch.health.data.Sent
 import sh.hnet.watch.health.data.Sum
 import sh.hnet.watch.health.profile.ProfileNumber
 import sh.hnet.watch.health.profile.Stride
@@ -58,7 +60,10 @@ class RecorderTest {
     }
 
     @Test fun theMinutesOfAMonthAreKept() {
-        assertEquals(1_000_000L - 30 * 24 * 60, Recorder.keptFrom(1_000_000))
+        // Thirty days, from the first minute of the quarter of an hour that falls in: a quarter is kept whole or not at all
+        assertEquals(956_790L, Recorder.keptFrom(1_000_000))
+        assertEquals(956_790L, Recorder.keptFrom(1_000_004))
+        assertEquals(956_805L, Recorder.keptFrom(1_000_005))
     }
 
     @Test fun theStepLengthStartsFromTheHeight() {
@@ -155,5 +160,26 @@ class RecorderTest {
         assertEquals(0, week.reached)
         assertEquals(0, week.averageSteps)
         assertEquals(0L, week.averageDistance)
+    }
+
+    @Test fun aQuarterIsTheClocksInEveryZone() {
+        val minute = minuteAt("2026-12-20", "13:44", warsaw)
+        assertEquals(minuteAt("2026-12-20", "13:30", warsaw), Recorder.quarterOf(minute))
+        // Also where the clock is three quarters of an hour off the next zone's
+        val kathmandu = ZoneId.of("Asia/Kathmandu")
+        assertEquals(minuteAt("2026-12-20", "13:30", kathmandu), Recorder.quarterOf(minuteAt("2026-12-20", "13:44", kathmandu)))
+        assertEquals(minute + 1, Recorder.quarterOf(minute + 1))
+    }
+
+    @Test fun thePhoneGetsWhatItHasNotTakenAndWhatChangedSince() {
+        val quarters = listOf(Quarter(900, 120, 96_000), Quarter(915, 300, 240_000), Quarter(945, 40, 32_000), Quarter(960, 10, 8_000))
+        // The first was taken as it is; the second with fewer steps – the counter handed more over since; the third never
+        val sent = listOf(Sent(900, 120, 96_000), Sent(915, 280, 224_000), Sent(600, 50, 40_000))
+        assertEquals(listOf(Quarter(915, 300, 240_000), Quarter(945, 40, 32_000), Quarter(960, 10, 8_000)), Recorder.pending(quarters, sent, 10))
+        // The oldest first, no more than asked for
+        assertEquals(listOf(Quarter(915, 300, 240_000), Quarter(945, 40, 32_000)), Recorder.pending(quarters, sent, 2))
+        assertEquals(emptyList<Quarter>(), Recorder.pending(quarters, quarters.map { Sent(it.quarter, it.steps, it.distance) }, 10))
+        // A distance alone that differs is a difference too
+        assertEquals(listOf(Quarter(900, 120, 96_000)), Recorder.pending(quarters.take(1), listOf(Sent(900, 120, 90_000)), 10))
     }
 }

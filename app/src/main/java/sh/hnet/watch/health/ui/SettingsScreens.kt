@@ -31,11 +31,10 @@ import java.util.Locale
 
 /**
  * Zdrowie's settings (design SPEC §7.1, board HK12): few, each showing its value as it is; the one destructive
- * action last of the actions, asked first; then the app's name with the one sentence about privacy. "Telefon" comes
- * with sending to the phone.
+ * action last of the actions, asked first; then the app's name with the one sentence about privacy.
  */
 @Composable
-fun SettingsScreen(app: HealthApplication, store: HealthApplication.Store, go: (Route) -> Unit, onForgotten: () -> Unit) {
+fun SettingsScreen(app: HealthApplication, store: HealthApplication.Store, sending: Boolean?, go: (Route) -> Unit, onForgotten: () -> Unit) {
     val profile = rememberProfile(store)
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
@@ -47,6 +46,7 @@ fun SettingsScreen(app: HealthApplication, store: HealthApplication.Store, go: (
     val goal = profile[ProfileNumber.GOAL_STEPS]
     val goals = pluralStringResource(R.plurals.count_steps, goal, Format.number(goal, locale))
     val stride = strideSummary(profile, locale)
+    val phone = phoneSummary(store, sending, locale)
     HealthList(stringResource(R.string.button_settings)) { spec ->
         item { NavRow(stringResource(R.string.title_goals), spec, onClick = { go(Route.Goals) }, value = goals, icon = R.drawable.ic_flag) }
         item {
@@ -60,6 +60,8 @@ fun SettingsScreen(app: HealthApplication, store: HealthApplication.Store, go: (
             )
         }
         item { NavRow(stringResource(R.string.title_step_length), spec, onClick = { go(Route.StepLength) }, value = stride, icon = R.drawable.ic_straighten) }
+        // What went to the phone, and the way to the switch that lets it (Settings › Telefon › "Dane o zdrowiu")
+        item { NavRow(stringResource(R.string.label_phone), spec, onClick = { openPhoneSettings(context) }, value = phone, icon = R.drawable.ic_smartphone) }
         item {
             NavRow(
                 label = stringResource(R.string.button_delete_all),

@@ -8,7 +8,10 @@ import android.os.Bundle
 import androidx.core.net.toUri
 import kotlinx.coroutines.runBlocking
 import sh.hnet.watch.health.HealthApplication
+import sh.hnet.watch.health.data.Quarter
 import sh.hnet.watch.health.data.Recorder
+import sh.hnet.watch.health.data.Sent
+import sh.hnet.watch.health.data.StepDao
 import sh.hnet.watch.health.profile.ProfileNumber
 import sh.hnet.watch.health.steps.StepLedger
 import java.io.FileDescriptor
@@ -21,6 +24,12 @@ import java.time.ZoneId
  *
  * - [METHOD_TODAY]: the day so far, as the watch's time zone has it – its [STEPS], their [DISTANCE] in millimetres
  *   and the [GOAL_STEPS].
+ * - [METHOD_PENDING] ([LIMIT] and [PHONE] in the extras): the closed quarters of an hour that phone hasn't taken, or
+ *   took with other sums, the oldest first – [QUARTERS] (each by its first minute, minutes since 1970 UTC),
+ *   [STEPS_OF] and [DISTANCES] side by side, and [MORE] when there are others beyond the limit. [PHONE] names the
+ *   phone (a digest of its key, as the bridge gives it): another phone than the last has taken nothing yet.
+ * - [METHOD_TAKEN] (the same three arrays and [PHONE] in the extras): the phone has written those down, as they
+ *   were sent. Null when it wasn't recorded.
  *
  * A change is told on [URI]. Nothing is said (null) before the watch has been unlocked since its start.
  */
@@ -40,6 +49,36 @@ class HealthProvider : ContentProvider() {
                     putLong(DISTANCE, today?.distance ?: 0)
                     putInt(GOAL_STEPS, store.profile.now()[ProfileNumber.GOAL_STEPS])
                 }
+            }
+            METHOD_PENDING -> runBlocking {
+                val phone = extras?.getString(PHONE)?.takeIf { PHONE_ID.matches(it) } ?: return@runBlocking null
+                // What the counter still holds belongs to the quarters asked for: written first
+                app.settle()
+                // One more than asked for tells whether there are more
+                val limit = (extras.getInt(LIMIT)).coerceIn(1, MAX_LIMIT)
+                val dao = store.database.steps()
+                dao.forPhone(phone)
+                val pending = Recorder.pending(closedQuarters(dao), dao.sent(), limit + 1)
+                Bundle().apply {
+                    putLongArray(QUARTERS, LongArray(minOf(pending.size, limit)) { pending[it].quarter })
+                    putIntArray(STEPS_OF, IntArray(minOf(pending.size, limit)) { pending[it].steps })
+                    putLongArray(DISTANCES, LongArray(minOf(pending.size, limit)) { pending[it].distance })
+                    putBoolean(MORE, pending.size > limit)
+                }
+            }
+            METHOD_TAKEN -> runBlocking {
+                val phone = extras?.getString(PHONE)?.takeIf { PHONE_ID.matches(it) } ?: return@runBlocking null
+                val quarters = extras.getLongArray(QUARTERS) ?: return@runBlocking null
+                val steps = extras.getIntArray(STEPS_OF) ?: return@runBlocking null
+                val distances = extras.getLongArray(DISTANCES) ?: return@runBlocking null
+                if (quarters.size > MAX_LIMIT || steps.size != quarters.size || distances.size != quarters.size) return@runBlocking null
+                // Only what a quarter can be: its own first minute, and nothing below nothing
+                val taken = quarters.indices.filter { Recorder.quarterOf(quarters[it]) == quarters[it] && steps[it] >= 0 && distances[it] >= 0 }.map { Sent(quarters[it], steps[it], distances[it]) }
+                if (taken.isNotEmpty()) {
+                    store.database.steps().taken(taken, System.currentTimeMillis(), phone)
+                    context?.contentResolver?.notifyChange(URI, null)
+                }
+                Bundle()
             }
             else -> null
         }
@@ -77,6 +116,8 @@ class HealthProvider : ContentProvider() {
                 writer.println("Today: ${today?.steps ?: 0} steps, ${(today?.distance ?: 0) / 1000} m; goal ${profile[ProfileNumber.GOAL_STEPS]}; hours on the move ${hours.sorted()}")
                 writer.println("Step length in use: ${profile.strideMm} mm (${profile.strideSource}; typed ${profile[ProfileNumber.STRIDE_MM]}, measured ${profile.measuredStrideMm}, height ${profile[ProfileNumber.HEIGHT_CM]} cm)")
                 writer.println("Kept: ${dao.minuteCount()} minutes, ${dao.dayCount()} days")
+                val quarters = closedQuarters(dao)
+                writer.println("For the phone: ${quarters.size} closed quarters, ${Recorder.pending(quarters, dao.sent(), Int.MAX_VALUE).size} of them not taken yet")
                 writer.println("Ledger: count ${ledger?.count}, ${ledger?.elapsed?.div(1000)} s after the watch's start")
             }
         } catch (e: Exception) {
@@ -92,11 +133,31 @@ class HealthProvider : ContentProvider() {
     override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?) = 0
     override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?) = 0
 
+    /** The quarters of an hour that are over, of the minutes still kept, as the minutes have them now. */
+    private suspend fun closedQuarters(dao: StepDao): List<Quarter> {
+        val now = System.currentTimeMillis() / StepLedger.MINUTE_MS
+        return dao.quarters(from = Recorder.keptFrom(now), until = Recorder.quarterOf(now))
+    }
+
     companion object {
         val URI: Uri = "content://sh.hnet.watch.health.data/".toUri()
         const val METHOD_TODAY = "today"
         const val STEPS = "steps"
         const val DISTANCE = "distance"
         const val GOAL_STEPS = "goal_steps"
+        const val METHOD_PENDING = "pending"
+        const val METHOD_TAKEN = "taken"
+        const val LIMIT = "limit"
+        const val QUARTERS = "quarters"
+        const val STEPS_OF = "steps_of"
+        const val DISTANCES = "distances"
+        const val MORE = "more"
+        const val PHONE = "phone"
+
+        /** A phone as the bridge names it: the digest of its key written out. */
+        private val PHONE_ID = Regex("[0-9a-f]{64}")
+
+        /** The most quarters one call gives or takes: about two days of them. */
+        const val MAX_LIMIT = 200
     }
 }

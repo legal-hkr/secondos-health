@@ -28,6 +28,7 @@ import sh.hnet.watch.health.ui.ProfileScreen
 import sh.hnet.watch.health.ui.SettingsScreen
 import sh.hnet.watch.health.ui.StepLengthScreen
 import sh.hnet.watch.health.ui.rememberMoment
+import sh.hnet.watch.health.ui.rememberSendingToPhone
 import sh.hnet.watch.health.ui.rememberSpans
 import sh.hnet.watch.health.ui.rememberToday
 
@@ -48,6 +49,8 @@ fun HealthNav(backStack: SnapshotStateList<Route>, app: HealthApplication, onFin
     val moment = rememberMoment()
     val today = rememberToday(store, moment)
     val spans = rememberSpans(store, moment)
+    // Whether the steps go to the phone, for the settings' row: asked here, known by the time that screen opens
+    val sending = rememberSendingToPhone()
     // Nothing before the day has been read: no "0" that turns into the day's steps a moment later
     if (today == null || spans == null) {
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
@@ -78,7 +81,7 @@ fun HealthNav(backStack: SnapshotStateList<Route>, app: HealthApplication, onFin
             entryProvider = entryProvider {
                 entry<Route.Day> { Root(backStack, it, onFinish) { DayScreen(today, moment, dayList, ::go) } }
                 entry<Route.Of> { route -> Root(backStack, route, onFinish) { MeasureScreen(today, spans, route.measure) } }
-                entry<Route.Settings> { Root(backStack, it, onFinish) { SettingsScreen(app, store, ::go, onForgotten = {
+                entry<Route.Settings> { Root(backStack, it, onFinish) { SettingsScreen(app, store, sending, ::go, onForgotten = {
                             // Zdrowie opens on its empty day (SPEC §7.1): the first screen, at the picture
                             while (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
                             dayList.requestScrollToItem(0)

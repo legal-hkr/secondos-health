@@ -97,6 +97,25 @@ object Recorder {
         )
     }
 
-    /** The first minute still kept at [nowMinute]. */
-    fun keptFrom(nowMinute: Long): Long = nowMinute - KEPT_DAYS * 24 * 60
+    /** The phone gets the steps by the quarter of an hour (LOGIKA §7, §29). */
+    const val QUARTER_MINUTES = 15L
+
+    /** The first minute of the quarter of an hour [minute] lies in: those of the clock, in every time zone. */
+    fun quarterOf(minute: Long): Long = Math.floorDiv(minute, QUARTER_MINUTES) * QUARTER_MINUTES
+
+    /**
+     * What the phone is to get: of [quarters] – the closed quarters as the minutes have them now, in order – those
+     * it hasn't taken, and those it took with other sums ([sent]): steps the counter handed over late land in a
+     * quarter that has gone already. [limit] at most, the oldest first.
+     */
+    fun pending(quarters: List<Quarter>, sent: List<Sent>, limit: Int): List<Quarter> {
+        val taken = sent.associateBy { it.quarter }
+        return quarters.asSequence().filter { quarter -> taken[quarter.quarter].let { it == null || it.steps != quarter.steps || it.distance != quarter.distance } }.take(limit).toList()
+    }
+
+    /**
+     * The first minute still kept at [nowMinute]: the first of a quarter of an hour, so that a quarter is kept whole
+     * or not at all – the phone gets the steps by the quarter.
+     */
+    fun keptFrom(nowMinute: Long): Long = quarterOf(nowMinute - KEPT_DAYS * 24 * 60)
 }

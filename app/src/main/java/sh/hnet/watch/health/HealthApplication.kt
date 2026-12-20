@@ -9,6 +9,7 @@ import android.os.SystemClock
 import android.os.UserManager
 import android.util.Log
 import androidx.core.content.ContextCompat
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -77,7 +78,14 @@ class HealthApplication : Application() {
 
     /** Everything counted until [at] (elapsedRealtime) is to be forgotten (SPEC §7.1); [done] hears whether it was. */
     private class Forget(val at: Long, val done: CompletableDeferred<Boolean>) : Work
+
+    /** The counter has handed over what it held: whoever waited for that ([settle]) hears it once those steps are written. */
+    private class Handed(val waiting: List<Waiter>) : Work
     private val work = Channel<Work>(Channel.UNLIMITED)
+
+    /** Someone waiting, since [at] (elapsedRealtime), for the counter's steps to be written ([settle]). */
+    private class Waiter(val at: Long, val done: CompletableDeferred<Unit> = CompletableDeferred())
+    private val settling = CopyOnWriteArrayList<Waiter>()
 
     // Ends a gathering under way: someone looks, or asks for everything to be forgotten. One left over from a
     // moment when nothing was gathered ends the next gathering early, once: harmless
@@ -99,7 +107,17 @@ class HealthApplication : Application() {
                 // The same steps for the calibration: they tell it when a walk is under way, and are what it measures by
                 opened.value?.calibration?.steps(readings)
             },
-            onKnown = { until -> opened.value?.calibration?.stepsKnown(until) },
+            onKnown = { until ->
+                opened.value?.calibration?.stepsKnown(until)
+                // After the readings the counter just gave, in the same queue: answered once those are written. Only
+                // who waited already when the counter was asked: an earlier request's answer leaves out the steps
+                // made between it and theirs (review)
+                val waiting = settling.filter { it.at <= until }
+                if (waiting.isNotEmpty()) {
+                    settling.removeAll(waiting.toSet())
+                    work.trySend(Handed(waiting))
+                }
+            },
         )
         listening = sensor.start()
         // The steps as they are made, for as long as a screen shows them: the counter hands them over in batches of
@@ -151,6 +169,23 @@ class HealthApplication : Application() {
         sensor.flush()
     }
 
+    /**
+     * Returns once the steps the counter holds now are written, or after [SETTLE_MS] at the latest – and at once on a
+     * watch whose counter can't be asked. For whoever passes the steps on (the phone gets them by the quarter of an
+     * hour): without it a quarter would go out short of the steps still in the counter, and again once they came.
+     */
+    suspend fun settle() {
+        listen()
+        lookedUntil = SystemClock.elapsedRealtime() + LOOKED_MS
+        val waiter = Waiter(SystemClock.elapsedRealtime())
+        settling += waiter
+        if (sensor.flush()) {
+            hurry.trySend(Unit)
+            withTimeoutOrNull(SETTLE_MS) { waiter.done.await() }
+        }
+        settling -= waiter
+    }
+
     /** A screen shows the steps from now until [unwatch]: they are brought as they are made. */
     fun watch() {
         watchers.update { it + 1 }
@@ -185,19 +220,23 @@ class HealthApplication : Application() {
         while (true) {
             val batch = ArrayList<StepReading>()
             var forget: Forget? = null
+            var handed: Handed? = null
             // The steps come one by one or in small batches: written together every few seconds, not each in a write
             // of its own (review) – unless someone is looking, or asks for everything to be forgotten
             var next: Work? = work.receive()
             if (next is Steps && SystemClock.elapsedRealtime() >= lookedUntil) withTimeoutOrNull(GATHER_MS) { hurry.receive() }
-            while (next != null && forget == null) {
+            while (next != null && forget == null && handed == null) {
                 when (val item = next) {
                     is Steps -> batch += item.readings
                     // What came before the request is written first, then forgotten with the rest; what comes after it waits its turn
                     is Forget -> forget = item
+                    // What came before it is written first, then whoever waited for that is told
+                    is Handed -> handed = item
                 }
-                next = if (forget == null) work.tryReceive().getOrNull() else null
+                next = if (forget == null && handed == null) work.tryReceive().getOrNull() else null
             }
             if (batch.isNotEmpty()) ledger = write(store, dao, ledger, batch, forgottenAt)
+            handed?.waiting?.forEach { it.done.complete(Unit) }
             forget?.let { asked ->
                 val forgotten = try {
                     dao.forgetAll()
@@ -297,5 +336,8 @@ class HealthApplication : Application() {
 
         /** How long after a look the steps are still written as they come: longer than [LIVE_MS], so that looking on keeps it so. */
         const val LOOKED_MS = 3_000L
+
+        /** How long [settle] waits for the counter: it answers within a moment, or not at all. */
+        private const val SETTLE_MS = 2_000L
     }
 }
