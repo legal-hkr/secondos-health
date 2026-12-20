@@ -78,7 +78,7 @@ fun HealthNav(backStack: SnapshotStateList<Route>, app: HealthApplication, onFin
             entryProvider = entryProvider {
                 entry<Route.Day> { Root(backStack, it, onFinish) { DayScreen(today, moment, dayList, ::go) } }
                 entry<Route.Of> { route -> Root(backStack, route, onFinish) { MeasureScreen(today, spans, route.measure) } }
-                entry<Route.Settings> { Root(backStack, it, onFinish) { SettingsScreen(app, store, moment, ::go, onForgotten = {
+                entry<Route.Settings> { Root(backStack, it, onFinish) { SettingsScreen(app, store, ::go, onForgotten = {
                             // Zdrowie opens on its empty day (SPEC §7.1): the first screen, at the picture
                             while (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
                             dayList.requestScrollToItem(0)
@@ -88,7 +88,7 @@ fun HealthNav(backStack: SnapshotStateList<Route>, app: HealthApplication, onFin
                 entry<Route.Number> { route -> Root(backStack, route, onFinish) { NumberScreen(app, store, route.number, onDone = { leave(route) }) } }
                 entry<Route.BirthYear> { route -> Root(backStack, route, onFinish) { BirthYearScreen(app, store, onDone = { leave(route) }) } }
                 entry<Route.BiologicalSex> { route -> Root(backStack, route, onFinish) { BiologicalSexScreen(app, store, onDone = { leave(route) }) } }
-                entry<Route.StepLength> { Root(backStack, it, onFinish) { StepLengthScreen(app, store, moment) { go(Route.Number(ProfileNumber.STRIDE_MM)) } } }
+                entry<Route.StepLength> { Root(backStack, it, onFinish) { StepLengthScreen(app, store) { go(Route.Number(ProfileNumber.STRIDE_MM)) } } }
             },
         )
     }

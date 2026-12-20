@@ -166,14 +166,15 @@ fun TransformingLazyColumnItemScope.NavRow(
     )
 }
 
-/** One choice of several: `RadioButton`. */
+/** One choice of several: `RadioButton`, with what the choice means or gives as its secondary label. */
 @Composable
-fun TransformingLazyColumnItemScope.RadioRow(label: String, selected: Boolean, onSelect: () -> Unit, spec: TransformationSpec) {
+fun TransformingLazyColumnItemScope.RadioRow(label: String, selected: Boolean, onSelect: () -> Unit, spec: TransformationSpec, value: String? = null) {
     RadioButton(
         selected = selected,
         onSelect = onSelect,
         modifier = Modifier.fillMaxWidth().transformedHeight(this, spec),
         transformation = SurfaceTransformation(spec),
+        secondaryLabel = value?.let { { Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis) } },
         label = { Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis) },
     )
 }

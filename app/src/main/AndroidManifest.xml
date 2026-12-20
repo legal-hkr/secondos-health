@@ -6,6 +6,16 @@
          (secondos-vendor/apps/health, default-permissions) – a watch has nobody to ask before its first step. -->
     <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
 
+    <!-- The step length is measured with GPS (LOGIKA §5): of a position only its speed is read. The process is
+         persistent, so "while in use" is all it needs: no background location. Coarse beside fine, as the platform
+         asks of whoever asks for fine. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+
+    <!-- An attempt to measure the step length holds the watch awake for its six minutes at most: the app's own
+         clock, which turns GPS off again, runs only while the watch is awake. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
     <!-- The profile and the goals, which the phone sets too: read and changed by the bridge (sh.hnet.watch.bridge)
          through OptionsProvider, the contract Settings and the launcher speak. Signature: the SecondOS apps only. -->
     <permission

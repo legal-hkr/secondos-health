@@ -26,7 +26,7 @@ import sh.hnet.watch.health.R
 import sh.hnet.watch.health.Route
 import sh.hnet.watch.health.profile.ProfileNumber
 import sh.hnet.watch.health.profile.ProfileValues
-import sh.hnet.watch.health.profile.StrideSource
+import sh.hnet.watch.health.profile.StrideMode
 import java.util.Locale
 
 /**
@@ -35,7 +35,7 @@ import java.util.Locale
  * with sending to the phone.
  */
 @Composable
-fun SettingsScreen(app: HealthApplication, store: HealthApplication.Store, moment: Moment, go: (Route) -> Unit, onForgotten: () -> Unit) {
+fun SettingsScreen(app: HealthApplication, store: HealthApplication.Store, go: (Route) -> Unit, onForgotten: () -> Unit) {
     val profile = rememberProfile(store)
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
@@ -46,7 +46,7 @@ fun SettingsScreen(app: HealthApplication, store: HealthApplication.Store, momen
     val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
     val goal = profile[ProfileNumber.GOAL_STEPS]
     val goals = pluralStringResource(R.plurals.count_steps, goal, Format.number(goal, locale))
-    val stride = stringResource(R.string.value_join, Format.stride(profile.strideMm, locale), strideSource(profile, moment, locale, inline = true))
+    val stride = strideSummary(profile, locale)
     HealthList(stringResource(R.string.button_settings)) { spec ->
         item { NavRow(stringResource(R.string.title_goals), spec, onClick = { go(Route.Goals) }, value = goals, icon = R.drawable.ic_flag) }
         item {
@@ -112,15 +112,18 @@ private fun body(profile: ProfileValues, locale: Locale): Pair<String, String?>?
 }
 
 /**
- * Where the step length in use came from (design SPEC §3.5): "Ze wzrostu", "Z GPS: 12 gru" – the day it was
- * measured, "dziś" for today's –, "Wpisana". [inline]: after a comma, in a row's value ("74 cm, z GPS: 12 gru").
+ * The step length for the settings' row: the choice by its name, then the length in use – "Automatyczna, 77 cm"
+ * (owner, 20 Dec 2026: the row said "ze wzrostu" under a chosen "Automatyczna" that hadn't measured yet).
  */
 @Composable
-fun strideSource(profile: ProfileValues, moment: Moment, locale: Locale, inline: Boolean): String = when (profile.strideSource) {
-    StrideSource.HEIGHT -> stringResource(if (inline) R.string.source_height_inline else R.string.source_height)
-    StrideSource.TYPED -> stringResource(if (inline) R.string.source_typed_inline else R.string.source_typed)
-    StrideSource.GPS -> stringResource(
-        if (inline) R.string.source_gps_inline else R.string.source_gps,
-        if (profile.measuredStrideDay == moment.day) stringResource(R.string.date_today) else Format.dayOfMonth(profile.measuredStrideDay, locale),
-    )
-}
+fun strideSummary(profile: ProfileValues, locale: Locale): String = stringResource(
+    R.string.value_join,
+    stringResource(
+        when (profile.strideMode) {
+            StrideMode.AUTOMATIC -> R.string.option_stride_automatic
+            StrideMode.ESTIMATED -> R.string.option_stride_estimated
+            StrideMode.OWN -> R.string.option_stride_own
+        },
+    ),
+    Format.stride(profile.strideMm, locale),
+)

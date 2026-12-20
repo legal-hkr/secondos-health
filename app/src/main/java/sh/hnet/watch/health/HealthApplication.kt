@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import sh.hnet.watch.health.calibration.StrideCalibrator
 import sh.hnet.watch.health.data.HealthDatabase
 import sh.hnet.watch.health.data.Ledger
 import sh.hnet.watch.health.data.Recorder
@@ -52,8 +53,12 @@ class HealthApplication : Application() {
     // Each job stands alone: one that fails ends by itself, and is said by its class only – never by what it held
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e -> Log.e(TAG, "Unhandled: ${e.javaClass.simpleName}") })
 
-    /** What lives in the user's storage. [values]: the profile and the goals as they are now, for the screens – there from the start, so that no screen has to wait for them. */
-    class Store(val database: HealthDatabase, val profile: Profile, val values: StateFlow<ProfileValues>)
+    /**
+     * What lives in the user's storage, and what works on it. [values]: the profile and the goals as they are now,
+     * for the screens – there from the start, so that no screen has to wait for them. [calibration]: keeps the step
+     * length measured.
+     */
+    class Store(val database: HealthDatabase, val profile: Profile, val values: StateFlow<ProfileValues>, val calibration: StrideCalibrator)
 
     private val opened = MutableStateFlow<Store?>(null)
 
@@ -87,7 +92,15 @@ class HealthApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        sensor = StepSensor(this) { work.trySend(Steps(it)) }
+        sensor = StepSensor(
+            this,
+            onReadings = { readings ->
+                work.trySend(Steps(readings))
+                // The same steps for the calibration: they tell it when a walk is under way, and are what it measures by
+                opened.value?.calibration?.steps(readings)
+            },
+            onKnown = { until -> opened.value?.calibration?.stepsKnown(until) },
+        )
         listening = sensor.start()
         // The steps as they are made, for as long as a screen shows them: the counter hands them over in batches of
         // minutes otherwise. Nothing is written, and nothing redrawn, while no step comes
@@ -106,8 +119,10 @@ class HealthApplication : Application() {
             // Not listened to at the start (the permission came later): tried again now
             listen()
             val profile = Profile(this@HealthApplication)
-            val opened = Store(HealthDatabase.open(this@HealthApplication), profile, profile.values.stateIn(scope, SharingStarted.Eagerly, profile.now()))
+            val values = profile.values.stateIn(scope, SharingStarted.Eagerly, profile.now())
+            val opened = Store(HealthDatabase.open(this@HealthApplication), profile, values, StrideCalibrator(this@HealthApplication, scope, profile, values, flushSteps = sensor::flush))
             this@HealthApplication.opened.value = opened
+            scope.launch { opened.calibration.run() }
             // Whoever asked before the storage opened, and got nothing, hears that there is something now
             contentResolver.notifyChange(OptionsProvider.URI, null)
             contentResolver.notifyChange(HealthProvider.URI, null)

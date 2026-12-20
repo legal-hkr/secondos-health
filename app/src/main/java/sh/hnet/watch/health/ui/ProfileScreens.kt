@@ -36,7 +36,7 @@ import sh.hnet.watch.health.profile.ProfileNumber
 import sh.hnet.watch.health.profile.ProfileValues
 import sh.hnet.watch.health.profile.Sex
 import sh.hnet.watch.health.profile.Stride
-import sh.hnet.watch.health.profile.StrideSource
+import sh.hnet.watch.health.profile.StrideMode
 import java.time.Year
 import java.util.Locale
 
@@ -221,24 +221,38 @@ fun GoalsScreen(store: HealthApplication.Store, go: (Route) -> Unit) {
 }
 
 /**
- * The step length (design SPEC §3.5): the one in use with where it came from, and "Wpisz własną". While a typed one
- * is in use, a third row offers the one the watch works out itself – named by where it comes from, with its value –
- * and a tap goes back to it (owner, 20 Dec 2026: there must be a way back to "Ze wzrostu"). The switch of the
- * automatic calibration comes with the calibration itself.
+ * The step length (owner, 20 Dec 2026 – in place of the design's value, switch and "Wpisz własną", which mixed a
+ * value, a setting and an action): one of three is chosen, and each says what it gives.
+ *
+ * - "Automatyczna": measured with GPS. Until there is a measurement the estimate stands in; "Kalibracja…" while the
+ *   watch has GPS on to measure; "Lokalizacja wyłączona" when it can't.
+ * - "Szacowana": from the height.
+ * - "Własna": a tap opens the stepper, and its confirmed value is the choice.
  */
 @Composable
-fun StepLengthScreen(app: HealthApplication, store: HealthApplication.Store, moment: Moment, onType: () -> Unit) {
+fun StepLengthScreen(app: HealthApplication, store: HealthApplication.Store, onType: () -> Unit) {
     val profile = rememberProfile(store)
+    val calibrating by store.calibration.calibrating.collectAsStateWithLifecycle()
+    val locationOn by store.calibration.locationOn.collectAsStateWithLifecycle()
     val locale = LocalConfiguration.current.locales[0]
-    // The profile as it would be with nothing typed
-    val own = profile.copy(numbers = profile.numbers + (ProfileNumber.STRIDE_MM to 0))
-    val ownSource = strideSource(own, moment, locale, inline = false)
+    val mode = profile.strideMode
+    val measured = profile.measuredStrideMm.takeIf { it in Stride.RANGE_MM }
+    val automatic = when {
+        calibrating -> stringResource(R.string.label_calibrating)
+        !locationOn -> stringResource(R.string.label_location_off)
+        measured != null -> stringResource(R.string.value_labelled, stringResource(R.string.hint_stride_gps), Format.stride(measured, locale))
+        else -> stringResource(R.string.hint_stride_gps)
+    }
+    val estimated = stringResource(R.string.value_labelled, stringResource(R.string.source_height), Format.stride(profile.estimatedStrideMm, locale))
+    val own = profile[ProfileNumber.STRIDE_MM].takeIf { mode == StrideMode.OWN }?.let { Format.stride(it, locale) }
+    val automaticLabel = stringResource(R.string.option_stride_automatic)
+    val estimatedLabel = stringResource(R.string.option_stride_estimated)
+    val ownLabel = stringResource(R.string.option_stride_own)
     HealthList(stringResource(R.string.title_step_length)) { spec ->
-        item { NavRow(Format.stride(profile.strideMm, locale), spec, onClick = {}, value = strideSource(profile, moment, locale, inline = false)) }
-        item { NavRow(stringResource(R.string.button_type_own), spec, onClick = onType) }
-        if (profile.strideSource == StrideSource.TYPED) {
-            item { NavRow(ownSource, spec, onClick = { app.scope.launch { store.profile.set(ProfileNumber.STRIDE_MM, 0) } }, value = Format.stride(own.strideMm, locale)) }
-        }
+        item { RadioRow(automaticLabel, mode == StrideMode.AUTOMATIC, { app.scope.launch { store.profile.setStrideMode(StrideMode.AUTOMATIC) } }, spec, value = automatic) }
+        item { RadioRow(estimatedLabel, mode == StrideMode.ESTIMATED, { app.scope.launch { store.profile.setStrideMode(StrideMode.ESTIMATED) } }, spec, value = estimated) }
+        // Chosen by confirming a value in the stepper; chosen already, the tap opens it to change the value
+        item { RadioRow(ownLabel, mode == StrideMode.OWN, onType, spec, value = own) }
     }
 }
 

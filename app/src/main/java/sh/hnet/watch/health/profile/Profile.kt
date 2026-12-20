@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import sh.hnet.watch.health.calibration.StrideMeasure
 import java.io.IOException
 import java.time.Year
 
@@ -70,26 +71,52 @@ const val AUTO_CALIBRATION_KEY = "health_auto_calibration"
 /** Where the step length in use comes from (SPEC §3.5: "Ze wzrostu", "Z GPS: 12 gru", "Wpisana"). */
 enum class StrideSource { HEIGHT, GPS, TYPED }
 
+/**
+ * Which step length the user has chosen (owner, 20 Dec 2026 – one of three, in place of the design's value, switch
+ * and "Wpisz własną"): the one the watch measures with GPS, the one estimated from the height, or their own. Kept in
+ * the two options the phone and the backup know: a typed length is [OWN]; without one the automatic calibration's
+ * switch tells [AUTOMATIC] from [ESTIMATED].
+ */
+enum class StrideMode { AUTOMATIC, ESTIMATED, OWN }
+
 /** The profile and the goals at one moment. */
 data class ProfileValues(
     val numbers: Map<ProfileNumber, Int>,
     val sex: String,
     val autoCalibration: Boolean,
-    /** The step length last measured with GPS, in millimetres, and the day it was measured (days since 1970, the watch's zone); 0 before any. */
+    /**
+     * The step length measured with GPS, in millimetres – the median of the last few measurements –, and the day of
+     * the last of them (days since 1970, the watch's zone); 0 before any.
+     */
     val measuredStrideMm: Int,
     val measuredStrideDay: Long,
+    /** How many measurements that median is taken of. */
+    val measurements: Int,
+    /** The day the watch last turned GPS on by itself to measure the step length; 0 before any. At most one such attempt a day. */
+    val attemptDay: Long,
     /** The profile was shown for filling in, the first time Health opened (design SPEC §3.5: asked once). */
     val asked: Boolean,
 ) {
     operator fun get(number: ProfileNumber): Int = numbers[number] ?: number.unset
 
-    /** The step length steps are turned into distance with now. */
-    val strideMm: Int get() = Stride.inUse(this[ProfileNumber.STRIDE_MM], measuredStrideMm, this[ProfileNumber.HEIGHT_CM], sex == Sex.FEMALE)
+    val strideMode: StrideMode
+        get() = when {
+            this[ProfileNumber.STRIDE_MM] in Stride.RANGE_MM -> StrideMode.OWN
+            autoCalibration -> StrideMode.AUTOMATIC
+            else -> StrideMode.ESTIMATED
+        }
 
+    /** The step length from the height: what "estimated" uses, and "automatic" until it has measured. */
+    val estimatedStrideMm: Int get() = Stride.fromHeight(this[ProfileNumber.HEIGHT_CM], sex == Sex.FEMALE)
+
+    /** The step length steps are turned into distance with now: a measured one counts only while "automatic" is chosen. */
+    val strideMm: Int get() = Stride.inUse(this[ProfileNumber.STRIDE_MM], if (autoCalibration) measuredStrideMm else 0, this[ProfileNumber.HEIGHT_CM], sex == Sex.FEMALE)
+
+    /** Where the step length in use comes from: with "automatic" the height's until there is a measurement. */
     val strideSource: StrideSource
         get() = when {
-            this[ProfileNumber.STRIDE_MM] in Stride.RANGE_MM -> StrideSource.TYPED
-            measuredStrideMm in Stride.RANGE_MM -> StrideSource.GPS
+            strideMode == StrideMode.OWN -> StrideSource.TYPED
+            autoCalibration && measuredStrideMm in Stride.RANGE_MM -> StrideSource.GPS
             else -> StrideSource.HEIGHT
         }
 
@@ -115,13 +142,15 @@ class Profile(private val context: Context) {
             autoCalibration = prefs[AUTO_CALIBRATION] ?: true,
             measuredStrideMm = prefs[MEASURED_STRIDE] ?: 0,
             measuredStrideDay = prefs[MEASURED_STRIDE_DAY] ?: 0,
+            measurements = measurements(prefs[MEASURED_STRIDES]).size,
+            attemptDay = prefs[ATTEMPT_DAY] ?: 0,
             asked = prefs[ASKED] ?: false,
         )
     }
 
     suspend fun now(): ProfileValues = values.first()
 
-    /** False for a value the option doesn't take. A step length typed turns the automatic calibration off (SPEC §3.5): the user's own word stands. */
+    /** False for a value the option doesn't take. A step length typed is the user's own choice of it: the automatic calibration goes off with it. */
     suspend fun set(number: ProfileNumber, value: Long): Boolean {
         if (!number.takes(value, Year.now().value)) return false
         context.profileStore.edit {
@@ -132,18 +161,25 @@ class Profile(private val context: Context) {
     }
 
     /**
-     * A step length measured with GPS, on [day]. With the automatic calibration on it is the one in use from now on:
-     * a typed one gives way to it (SPEC §3.5: turning the switch on again lets the next good measurement replace the
-     * typed value).
+     * A step length measured with GPS, on [day]. The one "automatic" uses is the median of the last [MEASUREMENTS]
+     * of them (owner, 19 Dec 2026) – the first stands alone until there are more.
      */
-    suspend fun setMeasuredStride(mm: Int, day: Long) {
+    suspend fun addMeasuredStride(mm: Int, day: Long) {
         if (mm !in Stride.RANGE_MM) return
         context.profileStore.edit {
-            it[MEASURED_STRIDE] = mm
+            val kept = (measurements(it[MEASURED_STRIDES]) + mm).takeLast(MEASUREMENTS)
+            it[MEASURED_STRIDES] = kept.joinToString(",")
+            it[MEASURED_STRIDE] = StrideMeasure.median(kept)
             it[MEASURED_STRIDE_DAY] = day
-            if (it[AUTO_CALIBRATION] ?: true) it[intPreferencesKey(ProfileNumber.STRIDE_MM.key)] = 0
         }
     }
+
+    /** The watch turned GPS on by itself on [day] to measure the step length: not again that day, whatever came of it. */
+    suspend fun setAttemptDay(day: Long) {
+        context.profileStore.edit { it[ATTEMPT_DAY] = day }
+    }
+
+    private fun measurements(written: String?): List<Int> = written.orEmpty().split(',').mapNotNull { it.toIntOrNull() }.filter { it in Stride.RANGE_MM }
 
     suspend fun setSex(sex: String): Boolean {
         if (sex !in Sex.CHOICES) return false
@@ -151,8 +187,24 @@ class Profile(private val context: Context) {
         return true
     }
 
+    /**
+     * The automatic calibration's switch, as the phone and the backup set it. On is the choice of "automatic": a
+     * typed step length goes with it – the two don't stand together.
+     */
     suspend fun setAutoCalibration(on: Boolean) {
-        context.profileStore.edit { it[AUTO_CALIBRATION] = on }
+        context.profileStore.edit {
+            it[AUTO_CALIBRATION] = on
+            if (on) it[intPreferencesKey(ProfileNumber.STRIDE_MM.key)] = 0
+        }
+    }
+
+    /** Chooses the measured step length or the estimated one; the user's own is chosen by typing it ([set]). What was typed is dropped. */
+    suspend fun setStrideMode(mode: StrideMode) {
+        if (mode == StrideMode.OWN) return
+        context.profileStore.edit {
+            it[intPreferencesKey(ProfileNumber.STRIDE_MM.key)] = 0
+            it[AUTO_CALIBRATION] = mode == StrideMode.AUTOMATIC
+        }
     }
 
     /** The profile's first showing is over: it isn't put before the user again. */
@@ -166,6 +218,13 @@ class Profile(private val context: Context) {
         val AUTO_CALIBRATION = booleanPreferencesKey(AUTO_CALIBRATION_KEY)
         val MEASURED_STRIDE = intPreferencesKey("measured_stride_mm")
         val MEASURED_STRIDE_DAY = longPreferencesKey("measured_stride_day")
+
+        /** The measurements the median is taken of, oldest first, in millimetres with commas between. */
+        val MEASURED_STRIDES = stringPreferencesKey("measured_strides")
+        val ATTEMPT_DAY = longPreferencesKey("calibration_attempt_day")
+
+        /** How many measurements are remembered. */
+        const val MEASUREMENTS = 5
         val ASKED = booleanPreferencesKey("profile_asked")
     }
 }
