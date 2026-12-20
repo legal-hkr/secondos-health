@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Counting steps. A runtime permission: the system image grants it to this app, which is part of it
+         (secondos-vendor/apps/health, default-permissions) – a watch has nobody to ask before its first step. -->
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+
+    <!-- The profile and the goals, which the phone sets too: read and changed by the bridge (sh.hnet.watch.bridge)
+         through OptionsProvider, the contract Settings and the launcher speak. Signature: the SecondOS apps only. -->
+    <permission
+        android:name="sh.hnet.watch.permission.OPTIONS"
+        android:protectionLevel="signature" />
+    <!-- What the watch measured, for the bridge to take to the phone and for the launcher to show.
+         Signature: the SecondOS apps only. -->
+    <permission
+        android:name="sh.hnet.watch.permission.HEALTH"
+        android:protectionLevel="signature" />
+
+    <!-- Persistent: the step counter counts only while someone listens, so this process listens from the watch's
+         start. Direct boot aware: on a watch with a PIN that is before the first unlock – steps are held in memory
+         until the storage opens, nothing of them is written where it is readable before. -->
+    <application
+        android:name=".HealthApplication"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:directBootAware="true"
+        android:icon="@android:drawable/sym_def_app_icon"
+        android:label="@string/app_name"
+        android:persistent="true"
+        tools:ignore="DataExtractionRules">
+
+        <provider
+            android:name=".provider.OptionsProvider"
+            android:authorities="sh.hnet.watch.health.options"
+            android:exported="true"
+            android:permission="sh.hnet.watch.permission.OPTIONS" />
+
+        <provider
+            android:name=".provider.HealthProvider"
+            android:authorities="sh.hnet.watch.health.data"
+            android:exported="true"
+            android:permission="sh.hnet.watch.permission.HEALTH" />
+
+        <!-- A library's start-up hook for installing a baseline profile, which this app doesn't ship. In an app that
+             runs before the first unlock it would run then too, and reach for the user's storage (review). Named
+             here only to be taken out of the merged manifest: lint doesn't see the class, which comes with the
+             libraries at run time. -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            tools:ignore="MissingClass"
+            tools:node="remove" />
+    </application>
+</manifest>
