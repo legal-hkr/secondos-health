@@ -38,13 +38,14 @@ import sh.hnet.watch.health.R
 import sh.hnet.watch.health.Route
 
 /**
- * Zdrowie's first screen (design SPEC §3.2, board HK01): the day's picture filling the screen – the app's face, so
+ * Zdrowie's first screen (design SPEC §3.2, board HN01): the day's picture filling the screen – the app's face, so
  * without the time –, then the measures, each a row with its value, and "Ustawienia" at the end. The time is back
  * once the picture has scrolled away. [state]: the list's place, kept by the navigation, which sends it back to the
- * picture when everything was deleted.
+ * picture when everything was deleted. [hour]: the hour of the clock it is – not the minute, which would have the
+ * screen worked out anew every minute for nothing.
  */
 @Composable
-fun DayScreen(today: Today, moment: Moment, state: TransformingLazyColumnState, go: (Route) -> Unit) {
+fun DayScreen(today: Today, hour: Int, state: TransformingLazyColumnState, go: (Route) -> Unit) {
     val locale = LocalConfiguration.current.locales[0]
     val screen = LocalConfiguration.current.screenHeightDp.dp
     val direction = LocalLayoutDirection.current
@@ -61,6 +62,7 @@ fun DayScreen(today: Today, moment: Moment, state: TransformingLazyColumnState, 
         val goal = Format.number(today.goal, locale)
         val distance = Format.distance(today.distance, locale)
         val hours = pluralStringResource(R.plurals.unit_hours, today.hours.size, today.hours.size)
+        val hoursGoal = Format.number(today.hoursGoal, locale)
         ScreenScaffold(
             scrollState = state,
             // The time as on every list – away while the list moves, back when it rests –, but not over the picture
@@ -82,9 +84,10 @@ fun DayScreen(today: Today, moment: Moment, state: TransformingLazyColumnState, 
                             distance = distance,
                             // The hours in their shortest form: with "godz." the row doesn't fit the dial beside a distance with its unit
                             hoursText = pluralStringResource(R.plurals.unit_hours_dial, today.hours.size, today.hours.size),
-                            hours = today.hours,
-                            now = moment.hours,
-                            description = stringResource(R.string.cd_day_dial, steps, goal, distance, hours),
+                            segments = today.hoursGoal,
+                            hours = today.hours.size,
+                            onTheWay = today.onTheWay(hour),
+                            description = stringResource(R.string.cd_day_dial, steps, goal, distance, hours, hoursGoal),
                             modifier = Modifier.size(DIAL),
                         )
                     }
@@ -109,6 +112,18 @@ fun DayScreen(today: Today, moment: Moment, state: TransformingLazyColumnState, 
                         value = distance,
                         icon = R.drawable.ic_straighten,
                         iconTint = colorResource(R.color.health_distance),
+                        modifier = Modifier.padding(horizontal = side),
+                    )
+                }
+                item {
+                    NavRow(
+                        label = stringResource(R.string.label_on_the_move),
+                        spec = spec,
+                        onClick = { go(Route.Of(Measure.MOVE)) },
+                        value = stringResource(R.string.value_with_goal, hours, hoursGoal),
+                        icon = R.drawable.ic_directions_walk,
+                        iconTint = colorResource(R.color.health_move),
+                        valueLines = 3,
                         modifier = Modifier.padding(horizontal = side),
                     )
                 }

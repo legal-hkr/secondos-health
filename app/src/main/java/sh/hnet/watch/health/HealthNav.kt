@@ -79,7 +79,7 @@ fun HealthNav(backStack: SnapshotStateList<Route>, app: HealthApplication, onFin
             onBack = { back() },
             sceneStrategies = listOf(rememberSwipeDismissableSceneStrategy()),
             entryProvider = entryProvider {
-                entry<Route.Day> { Root(backStack, it, onFinish) { DayScreen(today, moment, dayList, ::go) } }
+                entry<Route.Day> { Root(backStack, it, onFinish) { DayScreen(today, moment.hour, dayList, ::go) } }
                 entry<Route.Of> { route -> Root(backStack, route, onFinish) { MeasureScreen(today, spans, route.measure) } }
                 entry<Route.Settings> { Root(backStack, it, onFinish) { SettingsScreen(app, store, sending, ::go, onForgotten = {
                             // Zdrowie opens on its empty day (SPEC §7.1): the first screen, at the picture

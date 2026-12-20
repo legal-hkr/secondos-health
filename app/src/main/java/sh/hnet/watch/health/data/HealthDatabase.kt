@@ -2,6 +2,7 @@ package sh.hnet.watch.health.data
 
 import android.content.Context
 import androidx.room3.AutoMigration
+import androidx.room3.ColumnInfo
 import androidx.room3.Dao
 import androidx.room3.Database
 import androidx.room3.Entity
@@ -12,8 +13,11 @@ import androidx.room3.Query
 import androidx.room3.Room
 import androidx.room3.RoomDatabase
 import androidx.room3.Transaction
+import androidx.room3.migration.AutoMigrationSpec
+import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import kotlinx.coroutines.flow.Flow
+import java.time.ZoneId
 
 /**
  * One minute someone walked in (LOGIKA §4): its start in minutes since 1970 (UTC), the steps made in it and the
@@ -27,10 +31,21 @@ data class Minute(@PrimaryKey val minute: Long, val steps: Int, val distance: Lo
 /**
  * One day's sums: the day as the watch's own time zone had it when its minutes were written (days since 1970), its
  * steps, their distance in millimetres and the steps goal the day had when it was last written – a goal changed
- * later doesn't change which days reached theirs. Kept for good: the minutes go after a month, the days stay.
+ * later doesn't change which days reached theirs. The same for the hours on the move: [hours] of them, counted from
+ * the day's minutes each time some are written, and [hoursGoal], the goal the day had. Kept for good: the minutes
+ * go after a month, the days stay.
  */
 @Entity(tableName = "day")
-data class Day(@PrimaryKey val day: Long, val steps: Int, val distance: Long, val goal: Int)
+data class Day(
+    @PrimaryKey val day: Long,
+    val steps: Int,
+    val distance: Long,
+    val goal: Int,
+    @ColumnInfo(defaultValue = "0") val hours: Int = 0,
+    // The days from before the goal could be chosen had ten: written out, here and in the column – it stays what it
+    // was whatever a later version makes of the goal one starts with
+    @ColumnInfo(defaultValue = "10") val hoursGoal: Int = 10,
+)
 
 /** What the step ledger must remember between runs of the app: the last reading accounted for – its count, and its time since the watch started. One row. */
 @Entity(tableName = "ledger")
@@ -92,6 +107,10 @@ interface StepDao {
     @Query("SELECT * FROM minute WHERE minute >= :from AND minute < :until ORDER BY minute")
     suspend fun minutes(from: Long, until: Long): List<Minute>
 
+    /** Of the minutes from [from] up to, not with, [until], those with [least] steps or more: what a day's hours on the move are counted from. */
+    @Query("SELECT * FROM minute WHERE minute >= :from AND minute < :until AND steps >= :least")
+    suspend fun minutesWith(from: Long, until: Long, least: Int): List<Minute>
+
     /** The days from [from] to [to], both with, in order. */
     @Query("SELECT * FROM day WHERE day >= :from AND day <= :to ORDER BY day")
     suspend fun days(from: Long, to: Long): List<Day>
@@ -99,6 +118,10 @@ interface StepDao {
     /** The steps goal changed: [day], if it has a row, has the new one. */
     @Query("UPDATE day SET goal = :goal WHERE day = :day")
     suspend fun setGoal(day: Long, goal: Int)
+
+    /** The same for the goal of hours on the move. */
+    @Query("UPDATE day SET hoursGoal = :goal WHERE day = :day")
+    suspend fun setHoursGoal(day: Long, goal: Int)
 
     @Query("DELETE FROM minute")
     suspend fun forgetMinutes()
@@ -185,18 +208,23 @@ interface StepDao {
 
     /**
      * Adds steps to their minutes and days and moves the ledger on, as one: a stop between them must neither lose
-     * steps nor count them twice when the counter is read again.
+     * steps nor count them twice when the counter is read again. [zone]: where the days in [days] are days – their
+     * hours on the move are counted from their minutes there.
      */
     @Transaction
-    suspend fun add(minutes: List<Minute>, days: List<Day>, ledger: Ledger, forgetBefore: Long) {
+    suspend fun add(minutes: List<Minute>, days: List<Day>, ledger: Ledger, forgetBefore: Long, zone: ZoneId) {
         for (added in minutes) {
             val had = minute(added.minute)
             put(if (had == null) added else Minute(added.minute, had.steps + added.steps, had.distance + added.distance))
         }
         for (added in days) {
             val had = day(added.day)
-            // A day there already keeps its goal: steps that come late don't bring a later day's goal with them (review)
-            put(if (had == null) added else Day(added.day, had.steps + added.steps, had.distance + added.distance, had.goal))
+            // Counted anew from the day's minutes: what makes an hour one on the move is what its minutes hold, not
+            // what a batch adds to them. Never fewer than the day had: its first minutes may be gone by now
+            val of = Recorder.minutesOf(added.day, zone)
+            val hours = Recorder.hoursOnTheMove(minutesWith(of.first, of.last + 1, Recorder.MOVE_STEPS), zone).size
+            // A day there already keeps its goals: steps that come late don't bring a later day's goals with them (review)
+            put(if (had == null) added.copy(hours = hours) else had.copy(steps = had.steps + added.steps, distance = had.distance + added.distance, hours = maxOf(had.hours, hours)))
         }
         put(ledger)
         forgetMinutesBefore(forgetBefore)
@@ -206,8 +234,36 @@ interface StepDao {
     }
 }
 
-// 2: what the phone has taken (sent, sync)
-@Database(entities = [Minute::class, Day::class, Ledger::class, Sent::class, Sync::class], version = 2, autoMigrations = [AutoMigration(from = 1, to = 2)])
+/**
+ * 2 → 3: the days there are get their hours on the move from the minutes still kept – a month of them –, as the
+ * watch's time zone has them now; older days keep none, their minutes are gone, and the oldest of the month has those
+ * of the part of it still kept. Every day gets the hours goal there was before one could be chosen (the column's
+ * default).
+ */
+class HoursOfDays : AutoMigrationSpec {
+    override suspend fun onPostMigrate(connection: SQLiteConnection) {
+        val zone = ZoneId.systemDefault()
+        val minutes = ArrayList<Minute>()
+        connection.prepare("SELECT minute, steps, distance FROM minute ORDER BY minute").use { rows ->
+            while (rows.step()) minutes += Minute(rows.getLong(0), rows.getInt(1), rows.getLong(2))
+        }
+        connection.prepare("UPDATE day SET hours = ? WHERE day = ?").use { update ->
+            for ((day, of) in minutes.groupBy { Recorder.dayOf(it.minute, zone) }) {
+                update.bindInt(1, Recorder.hoursOnTheMove(of, zone).size)
+                update.bindLong(2, day)
+                update.step()
+                update.reset()
+            }
+        }
+    }
+}
+
+// 2: what the phone has taken (sent, sync); 3: a day's hours on the move and their goal
+@Database(
+    entities = [Minute::class, Day::class, Ledger::class, Sent::class, Sync::class],
+    version = 3,
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3, spec = HoursOfDays::class)],
+)
 abstract class HealthDatabase : RoomDatabase() {
     abstract fun steps(): StepDao
 

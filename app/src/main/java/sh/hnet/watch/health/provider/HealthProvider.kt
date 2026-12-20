@@ -113,7 +113,7 @@ class HealthProvider : ContentProvider() {
                 val today = dao.day(today())
                 val ledger = dao.ledger()
                 val hours = Recorder.hoursOnTheMove(Recorder.minutesOf(today(), ZoneId.systemDefault()).let { dao.minutes(it.first, it.last + 1) }, ZoneId.systemDefault())
-                writer.println("Today: ${today?.steps ?: 0} steps, ${(today?.distance ?: 0) / 1000} m; goal ${profile[ProfileNumber.GOAL_STEPS]}; hours on the move ${hours.sorted()}")
+                writer.println("Today: ${today?.steps ?: 0} steps, ${(today?.distance ?: 0) / 1000} m; goal ${profile[ProfileNumber.GOAL_STEPS]}; hours on the move ${hours.sorted()}, goal ${profile[ProfileNumber.GOAL_HOURS]}")
                 writer.println("Step length in use: ${profile.strideMm} mm (${profile.strideSource}; typed ${profile[ProfileNumber.STRIDE_MM]}, measured ${profile.measuredStrideMm}, height ${profile[ProfileNumber.HEIGHT_CM]} cm)")
                 writer.println("Kept: ${dao.minuteCount()} minutes, ${dao.dayCount()} days")
                 val quarters = closedQuarters(dao)

@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -97,6 +98,7 @@ private fun editing(number: ProfileNumber): Editing = when (number) {
     ProfileNumber.BODY_FAT_PERCENT -> Editing(R.string.label_body_fat, 1, 0, R.drawable.ic_body_fat)
     ProfileNumber.STRIDE_MM -> Editing(R.string.title_step_length, 10, 0, R.drawable.ic_straighten)
     ProfileNumber.GOAL_STEPS -> Editing(R.string.label_steps, 500, ProfileNumber.GOAL_STEPS.unset, R.drawable.ic_footprint)
+    ProfileNumber.GOAL_HOURS -> Editing(R.string.label_on_the_move, 1, ProfileNumber.GOAL_HOURS.unset, R.drawable.ic_directions_walk)
     // The year has its own editor, a picker
     ProfileNumber.BIRTH_YEAR -> Editing(R.string.label_birth_year, 1, 0, R.drawable.ic_person)
 }
@@ -131,7 +133,8 @@ fun NumberScreen(app: HealthApplication, store: HealthApplication.Store, number:
         title = stringResource(editing.title),
         step = step,
         steps = steps,
-        value = shown(number, value, locale) ?: stringResource(R.string.value_not_set),
+        // The hours with their unit, which the language counts
+        value = if (number == ProfileNumber.GOAL_HOURS) pluralStringResource(R.plurals.unit_hours, value, value) else shown(number, value, locale) ?: stringResource(R.string.value_not_set),
         onStep = { step = it },
         onDone = {
             // Written by the app's own job: it is finished even as the screen leaves
@@ -139,8 +142,12 @@ fun NumberScreen(app: HealthApplication, store: HealthApplication.Store, number:
             onDone()
         },
         icon = editing.icon,
-        // The steps goal in the steps' color, as its icon is everywhere; the profile's numbers belong to no measure
-        iconTint = if (number == ProfileNumber.GOAL_STEPS) colorResource(R.color.health_steps) else Color.Unspecified,
+        // A goal in its measure's color, as its icon is everywhere; the profile's numbers belong to no measure
+        iconTint = when (number) {
+            ProfileNumber.GOAL_STEPS -> colorResource(R.color.health_steps)
+            ProfileNumber.GOAL_HOURS -> colorResource(R.color.health_move)
+            else -> Color.Unspecified
+        },
     )
 }
 
@@ -200,7 +207,7 @@ fun BiologicalSexScreen(app: HealthApplication, store: HealthApplication.Store, 
     }
 }
 
-/** The goals (design SPEC §3.5): before the energy's stage, the steps' alone. */
+/** The goals (design SPEC §3.5): the steps' and the one of hours on the move; the energy's comes with its stage. */
 @Composable
 fun GoalsScreen(store: HealthApplication.Store, go: (Route) -> Unit) {
     val profile = rememberProfile(store)
@@ -215,6 +222,17 @@ fun GoalsScreen(store: HealthApplication.Store, go: (Route) -> Unit) {
                 value = Format.number(profile[ProfileNumber.GOAL_STEPS], locale),
                 icon = R.drawable.ic_footprint,
                 iconTint = steps,
+            )
+        }
+        item {
+            val hours = profile[ProfileNumber.GOAL_HOURS]
+            NavRow(
+                label = stringResource(R.string.label_on_the_move),
+                spec = spec,
+                onClick = { go(Route.Number(ProfileNumber.GOAL_HOURS)) },
+                value = pluralStringResource(R.plurals.unit_hours, hours, hours),
+                icon = R.drawable.ic_directions_walk,
+                iconTint = colorResource(R.color.health_move),
             )
         }
     }

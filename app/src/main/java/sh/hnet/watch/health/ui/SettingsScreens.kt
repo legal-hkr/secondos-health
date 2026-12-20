@@ -44,7 +44,13 @@ fun SettingsScreen(app: HealthApplication, store: HealthApplication.Store, sendi
     var failed by remember { mutableStateOf(false) }
     val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
     val goal = profile[ProfileNumber.GOAL_STEPS]
-    val goals = pluralStringResource(R.plurals.count_steps, goal, Format.number(goal, locale))
+    val hours = profile[ProfileNumber.GOAL_HOURS]
+    // "8 000 kroków, 10 godz." (SPEC §7.1)
+    val goals = stringResource(
+        R.string.value_join,
+        Format.together(pluralStringResource(R.plurals.count_steps, goal, Format.number(goal, locale))),
+        Format.together(pluralStringResource(R.plurals.unit_hours, hours, hours)),
+    )
     val stride = strideSummary(profile, locale)
     val phone = phoneSummary(store, sending, locale)
     HealthList(stringResource(R.string.button_settings)) { spec ->
@@ -127,5 +133,5 @@ fun strideSummary(profile: ProfileValues, locale: Locale): String = stringResour
             StrideMode.OWN -> R.string.option_stride_own
         },
     ),
-    Format.stride(profile.strideMm, locale),
+    Format.together(Format.stride(profile.strideMm, locale)),
 )

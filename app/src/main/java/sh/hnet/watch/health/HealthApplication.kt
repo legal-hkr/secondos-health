@@ -79,6 +79,13 @@ class HealthApplication : Application() {
     /** Everything counted until [at] (elapsedRealtime) is to be forgotten (SPEC §7.1); [done] hears whether it was. */
     private class Forget(val at: Long, val done: CompletableDeferred<Boolean>) : Work
 
+    /**
+     * A goal was changed – [number], to [value]: today's row gets it, also with no further step to bring it (review).
+     * In the writing job's turn: a batch being written with the goal from before can't leave today's first row with
+     * it (review).
+     */
+    private class Goal(val number: ProfileNumber, val value: Int) : Work
+
     /** The counter has handed over what it held: whoever waited for that ([settle]) hears it once those steps are written. */
     private class Handed(val waiting: List<Waiter>) : Work
     private val work = Channel<Work>(Channel.UNLIMITED)
@@ -146,10 +153,13 @@ class HealthApplication : Application() {
             contentResolver.notifyChange(HealthProvider.URI, null)
             // The profile and the goals changed: whoever follows the options reads them again
             scope.launch { opened.profile.values.distinctUntilChanged().drop(1).collect { contentResolver.notifyChange(OptionsProvider.URI, null) } }
-            // The steps goal changed: today has the new one, also with no further step to bring it (review)
-            scope.launch {
-                opened.profile.values.map { it[ProfileNumber.GOAL_STEPS] }.distinctUntilChanged().drop(1).collect { goal ->
-                    opened.database.steps().setGoal(Recorder.dayOf(System.currentTimeMillis() / StepLedger.MINUTE_MS, ZoneId.systemDefault()), goal)
+            // A goal changed: for the job that writes, which gives it to today
+            for (number in listOf(ProfileNumber.GOAL_STEPS, ProfileNumber.GOAL_HOURS)) {
+                scope.launch {
+                    opened.profile.values.map { it[number] }.distinctUntilChanged().drop(1).collect { goal ->
+                        work.trySend(Goal(number, goal))
+                        hurry.trySend(Unit)
+                    }
                 }
             }
             record(opened)
@@ -219,39 +229,51 @@ class HealthApplication : Application() {
         var forgottenAt = Long.MIN_VALUE
         while (true) {
             val batch = ArrayList<StepReading>()
-            var forget: Forget? = null
-            var handed: Handed? = null
+            // What isn't steps ends the gathering: the steps that came before it are written first, then it is done;
+            // what comes after it waits its turn
+            var then: Work? = null
             // The steps come one by one or in small batches: written together every few seconds, not each in a write
-            // of its own (review) – unless someone is looking, or asks for everything to be forgotten
+            // of its own (review) – unless someone is looking, or asks for something else
             var next: Work? = work.receive()
             if (next is Steps && SystemClock.elapsedRealtime() >= lookedUntil) withTimeoutOrNull(GATHER_MS) { hurry.receive() }
-            while (next != null && forget == null && handed == null) {
+            while (next != null && then == null) {
                 when (val item = next) {
                     is Steps -> batch += item.readings
-                    // What came before the request is written first, then forgotten with the rest; what comes after it waits its turn
-                    is Forget -> forget = item
-                    // What came before it is written first, then whoever waited for that is told
-                    is Handed -> handed = item
+                    else -> then = item
                 }
-                next = if (forget == null && handed == null) work.tryReceive().getOrNull() else null
+                next = if (then == null) work.tryReceive().getOrNull() else null
             }
             if (batch.isNotEmpty()) ledger = write(store, dao, ledger, batch, forgottenAt)
-            handed?.waiting?.forEach { it.done.complete(Unit) }
-            forget?.let { asked ->
-                val forgotten = try {
-                    dao.forgetAll()
-                    true
+            when (val asked = then) {
+                // Whoever waited for the counter's steps to be written is told
+                is Handed -> asked.waiting.forEach { it.done.complete(Unit) }
+                is Goal -> try {
+                    val today = Recorder.dayOf(System.currentTimeMillis() / StepLedger.MINUTE_MS, ZoneId.systemDefault())
+                    if (asked.number == ProfileNumber.GOAL_HOURS) dao.setHoursGoal(today, asked.value) else dao.setGoal(today, asked.value)
+                    contentResolver.notifyChange(HealthProvider.URI, null)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    Log.w(TAG, "Not forgotten: ${e.javaClass.simpleName}")
-                    false
+                    // Today keeps the goal it had until its next change: nothing else is lost
+                    Log.w(TAG, "Goal not written: ${e.javaClass.simpleName}")
                 }
-                if (forgotten) {
-                    forgottenAt = asked.at
-                    contentResolver.notifyChange(HealthProvider.URI, null)
+                is Forget -> {
+                    val forgotten = try {
+                        dao.forgetAll()
+                        true
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Not forgotten: ${e.javaClass.simpleName}")
+                        false
+                    }
+                    if (forgotten) {
+                        forgottenAt = asked.at
+                        contentResolver.notifyChange(HealthProvider.URI, null)
+                    }
+                    asked.done.complete(forgotten)
                 }
-                asked.done.complete(forgotten)
+                is Steps, null -> Unit
             }
         }
     }
@@ -279,11 +301,13 @@ class HealthApplication : Application() {
             val count = current.lastCount ?: return current
             val profile = store.profile.now()
             val minutes = Recorder.minutes(steps, profile.strideMm)
+            val zone = ZoneId.systemDefault()
             dao.add(
                 minutes,
-                Recorder.days(minutes, ZoneId.systemDefault(), profile[ProfileNumber.GOAL_STEPS]),
+                Recorder.days(minutes, zone, profile[ProfileNumber.GOAL_STEPS], profile[ProfileNumber.GOAL_HOURS]),
                 Ledger(count = count, elapsed = current.lastElapsed ?: 0),
                 Recorder.keptFrom(System.currentTimeMillis() / StepLedger.MINUTE_MS),
+                zone,
             )
             if (steps.isNotEmpty()) contentResolver.notifyChange(HealthProvider.URI, null)
             return current

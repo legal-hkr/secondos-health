@@ -18,9 +18,13 @@ import sh.hnet.watch.health.profile.ProfileValues
 
 /**
  * The day it is, as the screens show it: the [steps] and the way they made, in millimetres, the steps [goal] of now,
- * what each hour of the clock holds and the hours the person moved in.
+ * what each hour of the clock holds, the hours the person moved in ([hours]) with the goal for them of now
+ * ([hoursGoal]), and how many minutes on the move each hour of the clock has ([moving]).
  */
-data class Today(val steps: Int, val distance: Long, val goal: Int, val byHour: List<Sum>, val hours: Set<Int>, val profile: ProfileValues)
+data class Today(val steps: Int, val distance: Long, val goal: Int, val byHour: List<Sum>, val hours: Set<Int>, val hoursGoal: Int, val moving: List<Int>, val profile: ProfileValues) {
+    /** How far the hour of the clock [hour] is on its way to being one on the move, 0 to 1 ([Recorder.onTheWay]). */
+    fun onTheWay(hour: Int): Float = Recorder.onTheWay(moving, hour)
+}
 
 /**
  * The day of [moment], followed while Health is on screen: told again when steps are written and when the profile or
@@ -35,7 +39,8 @@ fun rememberToday(store: HealthApplication.Store, moment: Moment): Today? {
         val dao = store.database.steps()
         val minutes = Recorder.minutesOf(day, zone)
         combine(dao.observeDay(day), dao.observeMinutes(minutes.first, minutes.last + 1), store.values) { row, of, profile ->
-            Today(row?.steps ?: 0, row?.distance ?: 0, profile[ProfileNumber.GOAL_STEPS], Recorder.byHour(of, zone), Recorder.hoursOnTheMove(of, zone), profile)
+            val moving = Recorder.minutesOnTheMove(of, zone)
+            Today(row?.steps ?: 0, row?.distance ?: 0, profile[ProfileNumber.GOAL_STEPS], Recorder.byHour(of, zone), Recorder.hoursOnTheMove(moving), profile[ProfileNumber.GOAL_HOURS], moving, profile)
         }.distinctUntilChanged().flowOn(Dispatchers.Default)
     }
     val today by flow.collectAsStateWithLifecycle(initialValue = null)

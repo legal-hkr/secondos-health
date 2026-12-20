@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import sh.hnet.watch.health.calibration.StrideMeasure
+import sh.hnet.watch.health.data.Recorder
 import java.io.IOException
 import java.time.Year
 
@@ -41,6 +42,9 @@ enum class ProfileNumber(val key: String, private val first: Int, private val la
 
     /** A goal is always set (owner's D92): it has no "not said". */
     GOAL_STEPS("health_goal_steps", 1000, 30_000, unset = 8000),
+
+    /** The hours on the move a day is to have (design SPEC §3.5: 1 to 18, 10 unless chosen). */
+    GOAL_HOURS("health_goal_hours", 1, 18, unset = Recorder.DEFAULT_GOAL_HOURS),
     ;
 
     /** The values the option takes in the year [year], besides "not said". */

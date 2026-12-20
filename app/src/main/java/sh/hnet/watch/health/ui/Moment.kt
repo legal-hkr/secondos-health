@@ -22,8 +22,8 @@ data class Moment(val minute: Long, val zone: ZoneId) {
     /** The day it is: days since 1970, in the zone. */
     val day: Long get() = Recorder.dayOf(minute, zone)
 
-    /** The time of day in hours, 0 to 24. */
-    val hours: Float get() = Instant.ofEpochSecond(minute * 60).atZone(zone).let { it.hour + it.minute / 60f }
+    /** The hour of the clock it is, 0 to 23. */
+    val hour: Int get() = Instant.ofEpochSecond(minute * 60).atZone(zone).hour
 
     companion object {
         fun now() = Moment(System.currentTimeMillis() / StepLedger.MINUTE_MS, ZoneId.systemDefault())

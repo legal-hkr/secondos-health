@@ -60,6 +60,13 @@ object Format {
     /** The letter of [day]'s day of the week ("P", "M"), as the family's calendars write it where there is no room for more: seven of them stand under seven bars. */
     fun weekday(day: Long, locale: Locale): String = LocalDate.ofEpochDay(day).dayOfWeek.getDisplayName(TextStyle.NARROW_STANDALONE, locale)
 
+    /**
+     * [text] with nothing to break it at: a value and its unit, or a count and what it counts, stay on one line where
+     * several of them are joined into a row's second line – "8 500 kroków, 10 godz." breaks after the comma, not
+     * before "godz.".
+     */
+    fun together(text: String): String = text.replace(' ', NO_BREAK)
+
     private fun measure(value: Double, unit: MeasureUnit, locale: Locale, fraction: Int): String {
         val numbers = NumberFormat.getInstance(locale).apply {
             minimumFractionDigits = 0
@@ -68,6 +75,7 @@ object Format {
         return MeasureFormat.getInstance(locale, MeasureFormat.FormatWidth.SHORT, numbers).format(Measure(value, unit))
     }
 
+    private const val NO_BREAK = '\u00A0'
     private const val MM_PER_KM = 1_000_000.0
     private const val MM_PER_MILE = 1_609_344.0
 }

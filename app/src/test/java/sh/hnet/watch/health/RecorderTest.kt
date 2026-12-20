@@ -33,7 +33,8 @@ class RecorderTest {
         assertEquals(day19 + 1, Recorder.dayOf(early, warsaw))
         assertEquals(day19, Recorder.dayOf(early, ZoneId.of("UTC")))
         val minutes = listOf(Minute(late, 10, 8000), Minute(early, 20, 16_000), Minute(early + 1, 5, 4000))
-        assertEquals(listOf(Day(day19, 10, 8000, 8000), Day(day19 + 1, 25, 20_000, 8000)), Recorder.days(minutes, warsaw, goal = 8000))
+        // Each with the goals of now; the hours on the move are counted where the day is written, from all its minutes
+        assertEquals(listOf(Day(day19, 10, 8000, 8000, hours = 0, hoursGoal = 12), Day(day19 + 1, 25, 20_000, 8000, hours = 0, hoursGoal = 12)), Recorder.days(minutes, warsaw, goal = 8000, hoursGoal = 12))
     }
 
     @Test fun aDayHasTheMinutesOfItsOwnZone() {
@@ -57,6 +58,54 @@ class RecorderTest {
         assertEquals(emptySet<Int>(), Recorder.hoursOnTheMove(emptyList(), warsaw))
         // The hour is the watch's own: the same minutes are eight o'clock in UTC
         assertEquals(setOf(8), Recorder.hoursOnTheMove(minutes, ZoneId.of("UTC")))
+        // Minute by minute: five at nine, four at ten – the minutes short of thirty steps count for nothing
+        val moving = Recorder.minutesOnTheMove(minutes, warsaw)
+        assertEquals(24, moving.size)
+        assertEquals(5, moving[9])
+        assertEquals(4, moving[10])
+        assertEquals(9, moving.sum())
+    }
+
+    @Test fun anHourIsOnItsWayUntilItIsOnTheMove() {
+        val moving = List(24) { if (it == 9) 5 else if (it == 10) 4 else if (it == 11) 1 else if (it == 12) 9 else 0 }
+        // Four minutes of the five it takes; one; none
+        assertEquals(0.8f, Recorder.onTheWay(moving, 10), 0.0001f)
+        assertEquals(0.2f, Recorder.onTheWay(moving, 11), 0.0001f)
+        assertEquals(0f, Recorder.onTheWay(moving, 13), 0f)
+        // An hour that is one on the move already is on its way nowhere, however many minutes it has
+        assertEquals(0f, Recorder.onTheWay(moving, 9), 0f)
+        assertEquals(0f, Recorder.onTheWay(moving, 12), 0f)
+        assertEquals(0f, Recorder.onTheWay(emptyList(), 9), 0f)
+    }
+
+    @Test fun aRunOfDaysCountsTheDaysThatMovedEnough() {
+        val today = LocalDate.parse("2026-12-20").toEpochDay()
+        val days = listOf(
+            // Ten hours against a goal of ten; nine against ten; six against a goal of six that day; none
+            Day(today - 3, 9000, 7_200_000, 8000, hours = 10, hoursGoal = 10),
+            Day(today - 2, 4000, 3_200_000, 8000, hours = 9, hoursGoal = 10),
+            Day(today - 1, 100, 80_000, 8000, hours = 6, hoursGoal = 6),
+            Day(today, 8000, 6_400_000, 8000, hours = 0, hoursGoal = 10),
+        )
+        val week = Recorder.span(days, today, 7, firstDay = today - 3)
+        assertEquals(4, week.counted)
+        // A day is measured against the goal it had
+        assertEquals(2, week.moved)
+        // 25 hours in four days: six and a quarter, to the nearest hour
+        assertEquals(6, week.averageHours)
+        assertEquals(7, Recorder.span(days.map { if (it.day == today) it.copy(hours = 2) else it }, today, 7, firstDay = today - 3).averageHours)
+        // A day the watch didn't count on has no goal to have met
+        assertEquals(0, Recorder.span(emptyList(), today, 7, firstDay = null).moved)
+    }
+
+    @Test fun theHoursGoalIsAlwaysSet() {
+        assertEquals(10, ProfileNumber.GOAL_HOURS.unset)
+        assertEquals(ProfileNumber.GOAL_HOURS, ProfileNumber.of("health_goal_hours"))
+        assertEquals(true, ProfileNumber.GOAL_HOURS.takes(1, 2026))
+        assertEquals(true, ProfileNumber.GOAL_HOURS.takes(18, 2026))
+        assertEquals(false, ProfileNumber.GOAL_HOURS.takes(19, 2026))
+        // No "not said": a goal is always there
+        assertEquals(false, ProfileNumber.GOAL_HOURS.takes(0, 2026))
     }
 
     @Test fun theMinutesOfAMonthAreKept() {
@@ -134,7 +183,7 @@ class RecorderTest {
         val week = Recorder.span(days, today, 7, firstDay = today - 3)
         assertEquals(7, week.days.size)
         assertEquals(today - 6, week.days.first().day)
-        assertEquals(Day(today - 1, 0, 0, 0), week.days[5])
+        assertEquals(Day(today - 1, 0, 0, 0, hoursGoal = 0), week.days[5])
         assertEquals(4, week.counted)
         // The first and the last met their goal; the empty day and the short one didn't
         assertEquals(2, week.reached)

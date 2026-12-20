@@ -8,14 +8,18 @@ import java.time.ZoneId
 /** Whether the day met the steps goal it had. */
 val Day.reached: Boolean get() = goal > 0 && steps >= goal
 
+/** Whether the day had as many hours on the move as its goal asked. */
+val Day.moved: Boolean get() = hoursGoal > 0 && hours >= hoursGoal
+
 /** The steps of an hour and the way they made, in millimetres. */
 data class Sum(val steps: Int, val distance: Long)
 
 /**
  * A run of days for a chart: [days], oldest first, the empty ones included; [counted] of them – the latest – are
- * days the watch was counting on, [reached] of those met their goal; the averages are theirs.
+ * days the watch was counting on, [reached] of those met their steps goal and [moved] their goal of hours on the
+ * move; the averages are theirs ([averageHours] to the nearest hour).
  */
-data class Span(val days: List<Day>, val counted: Int, val reached: Int, val averageSteps: Int, val averageDistance: Long)
+data class Span(val days: List<Day>, val counted: Int, val reached: Int, val moved: Int, val averageSteps: Int, val averageDistance: Long, val averageHours: Int)
 
 /**
  * Steps on their way into the database (LOGIKA §4–§5): each minute gets its distance from the step length of the
@@ -33,11 +37,15 @@ object Recorder {
     /** [steps] as rows: with the distance [strideMm] gives each minute. */
     fun minutes(steps: List<MinuteSteps>, strideMm: Int): List<Minute> = steps.map { Minute(it.minute, it.steps, it.steps.toLong() * strideMm) }
 
-    /** What [minutes] add to their days in [zone], days in order, each with the steps goal [goal] of now. */
-    fun days(minutes: List<Minute>, zone: ZoneId, goal: Int): List<Day> = minutes
+    /**
+     * What [minutes] add to their days in [zone], days in order, each with the goals of now: [goal] steps and
+     * [hoursGoal] hours on the move. The hours themselves aren't added up: they are counted from all of a day's
+     * minutes where the day is written.
+     */
+    fun days(minutes: List<Minute>, zone: ZoneId, goal: Int, hoursGoal: Int): List<Day> = minutes
         .groupBy { dayOf(it.minute, zone) }
         .toSortedMap()
-        .map { (day, of) -> Day(day, of.sumOf { it.steps }, of.sumOf { it.distance }, goal) }
+        .map { (day, of) -> Day(day, of.sumOf { it.steps }, of.sumOf { it.distance }, goal, hoursGoal = hoursGoal) }
 
     /** The first minute of [day] in [zone], and the first of the day after: a day there may have 23 or 25 hours. */
     fun minutesOf(day: Long, zone: ZoneId): LongRange {
@@ -51,15 +59,33 @@ object Recorder {
      * have at least [MOVE_MINUTES] minutes with [MOVE_STEPS] steps or more each. The watch can't tell standing from
      * sitting, only walking: a few minutes of it make the hour. The thresholds are the design's, to check on data.
      */
-    fun hoursOnTheMove(minutes: List<Minute>, zone: ZoneId): Set<Int> = minutes
-        .filter { it.steps >= MOVE_STEPS }
-        .groupingBy { Instant.ofEpochSecond(it.minute * MINUTE_S).atZone(zone).hour }
-        .eachCount()
-        .filterValues { it >= MOVE_MINUTES }
-        .keys
+    fun hoursOnTheMove(minutes: List<Minute>, zone: ZoneId): Set<Int> = hoursOnTheMove(minutesOnTheMove(minutes, zone))
+
+    /** The same from the minutes on the move each hour has ([minutesOnTheMove]). */
+    fun hoursOnTheMove(moving: List<Int>): Set<Int> = moving.withIndex().filter { it.value >= MOVE_MINUTES }.mapTo(LinkedHashSet()) { it.index }
+
+    /**
+     * How many minutes on the move – with [MOVE_STEPS] steps or more – each hour of the clock, 0 to 23 in [zone], has
+     * among [minutes]: [MOVE_MINUTES] of them make the hour one on the move, fewer are an hour on its way there.
+     */
+    fun minutesOnTheMove(minutes: List<Minute>, zone: ZoneId): List<Int> {
+        val counts = IntArray(HOURS)
+        for (minute in minutes) if (minute.steps >= MOVE_STEPS) counts[Instant.ofEpochSecond(minute.minute * MINUTE_S).atZone(zone).hour]++
+        return counts.asList()
+    }
+
+    /**
+     * How far the hour of the clock [hour] is on its way to being one on the move, 0 to 1: its minutes on the move
+     * ([moving], as [minutesOnTheMove] gives them) out of those it takes. 0 once it is one – nothing is on its way
+     * then until the next hour begins.
+     */
+    fun onTheWay(moving: List<Int>, hour: Int): Float = moving.getOrElse(hour) { 0 }.let { if (it >= MOVE_MINUTES) 0f else it.toFloat() / MOVE_MINUTES }
 
     const val MOVE_MINUTES = 5
     const val MOVE_STEPS = 30
+
+    /** The hours on the move a day is to have, unless another goal is chosen (design SPEC §3.5). */
+    const val DEFAULT_GOAL_HOURS = 10
 
     const val HOURS = 24
 
@@ -85,15 +111,17 @@ object Recorder {
     fun span(days: List<Day>, today: Long, length: Int, firstDay: Long?): Span {
         val from = today - length + 1
         val rows = days.associateBy { it.day }
-        val shown = List(length) { rows[from + it] ?: Day(from + it, 0, 0, 0) }
+        val shown = List(length) { rows[from + it] ?: Day(from + it, 0, 0, 0, hoursGoal = 0) }
         val counted = if (firstDay == null || firstDay > today) 0 else (today - maxOf(from, firstDay) + 1).toInt()
         val of = shown.takeLast(counted)
         return Span(
             days = shown,
             counted = counted,
             reached = of.count { it.reached },
+            moved = of.count { it.moved },
             averageSteps = if (counted > 0) (of.sumOf { it.steps.toLong() } / counted).toInt() else 0,
             averageDistance = if (counted > 0) of.sumOf { it.distance } / counted else 0,
+            averageHours = if (counted > 0) (of.sumOf { it.hours } + counted / 2) / counted else 0,
         )
     }
 

@@ -1,6 +1,5 @@
 package sh.hnet.watch.health.ui
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,13 +16,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
@@ -44,53 +42,64 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * The day's picture (design SPEC §3.1, board HK01): the day as a dial. On the edge the 24 hours, midnight at the
- * top, an hour lit when the person moved in it, a white tick at now; on the left the steps toward their goal,
- * filling upward from their icon; in the middle the steps and, under them, the way covered and the hours on the
- * move. Before the energy's stage there is no right arc, and the distance stands in the energy's place, with its
- * unit (owner, 20 Dec 2026); the hours are then written in their shortest form ("4 h"), or the row wouldn't fit.
+ * The day's picture (design SPEC §3.1, board HN01; revision 4): the day as a dial whose parts fill toward their goals
+ * and close when they are reached. On the edge the hours on the move: as many segments as the goal has hours, filled
+ * in order from the top, one for each hour on the move – when they happened is on "W ruchu"'s own screen. The hour
+ * of the clock under way, until it is one on the move, fills the next segment in a darker shade by its minutes on
+ * the move. On the left the steps toward their goal, filling upward from their icon; in the middle the steps and,
+ * under them, the way covered and the hours on the move. Before the energy's stage there is no right arc, and the
+ * distance stands in the energy's place, with its unit (owner, 20 Dec 2026); the hours are then written in their
+ * shortest form ("4 h"), or the row wouldn't fit.
  *
- * Built from Wear's own indicators laid over each other; only the icon at the arc's start and the tick are drawn here.
+ * Built from Wear's own indicators laid over each other; only the icon at the arc's start is placed here. Their
+ * lambdas must read state: the indicators follow what a lambda reads, not the lambda itself (review).
  *
  * @param stepsText The steps, written out; [stepsLabel] under them
  * @param progress The steps as a part of their goal, 0 to 1
- * @param hours The hours of the clock, 0 to 23, the person moved in
- * @param now The time of day in hours, 0 to 24
+ * @param segments The hours on the move the day is to have
+ * @param hours The hours on the move the day has; more than [segments] leave the ring closed
+ * @param onTheWay How far the hour under way is on its way to being one on the move, 0 to 1
  */
 @Composable
-fun DayDial(stepsText: String, stepsLabel: String, progress: Float, distance: String, hoursText: String, hours: Set<Int>, now: Float, description: String, modifier: Modifier = Modifier) {
+fun DayDial(stepsText: String, stepsLabel: String, progress: Float, distance: String, hoursText: String, segments: Int, hours: Int, onTheWay: Float, description: String, modifier: Modifier = Modifier) {
     val steps = colorResource(R.color.health_steps)
     val move = colorResource(R.color.health_move)
     val track = MaterialTheme.colorScheme.surfaceContainerHigh
     val reached = progress >= 1f
-    // Wear's indicators follow what their lambdas read, not the lambdas themselves: the arc moves only if its lambda
-    // reads state, and the ring plays its filling again for every new lambda – so one is kept for as long as the same
-    // hours are lit (review)
     val shown by rememberUpdatedState(progress.coerceIn(0f, 1f))
-    val lit = remember(hours) { { hour: Int -> hour in hours } }
+    val count = segments.coerceAtLeast(1)
+    // The hour under way reaches into the segment after the last one on the move. Nothing at all while nothing is on
+    // its way: a fraction that stands for whole segments comes back from Wear's own arithmetic a hair over for some
+    // counts (7 of 13), and the next segment gets a dot (review)
+    val coming by rememberUpdatedState(if (onTheWay > 0f && hours < count) (hours + onTheWay.coerceAtMost(1f)) / count else 0f)
+    // One for as long as the same hours are lit: the ring plays its filling again for every new one
+    val lit = remember(hours) { { segment: Int -> segment < hours } }
     Box(modifier.clearAndSetSemantics { contentDescription = description }, contentAlignment = Alignment.Center) {
-        // The edge: the hours, each on or off
-        SegmentedCircularProgressIndicator(
-            segmentCount = HOURS,
-            segmentValue = lit,
-            modifier = Modifier.fillMaxSize().padding(RING_INSET),
-            // Wear counts its angles from three o'clock: midnight at the top is 270°
-            startAngle = TOP,
-            endAngle = TOP,
-            colors = ProgressIndicatorDefaults.colors(indicatorColor = move, trackColor = track),
-            strokeWidth = RING,
-            gapSize = RING_GAP,
-        )
-        // Now: a white tick across the ring
-        val tick = MaterialTheme.colorScheme.onBackground
-        Canvas(Modifier.fillMaxSize()) {
-            val angle = Math.toRadians((TOP + now / HOURS * 360f).toDouble())
-            val outer = size.minDimension / 2 - RING_INSET.toPx()
-            val inner = outer - RING.toPx()
-            val over = TICK_OVER.toPx()
-            val center = Offset(size.width / 2, size.height / 2)
-            fun at(radius: Float) = Offset(center.x + radius * cos(angle).toFloat(), center.y + radius * sin(angle).toFloat())
-            drawLine(tick, at(inner - over), at(outer + over), strokeWidth = TICK.toPx(), cap = StrokeCap.Round)
+        // A ring of another count is another ring: it doesn't slide there from this one's filling (review)
+        key(count) {
+            // The edge, in two layers of the same segments. Under: the track, and on it the hour under way in the
+            // darker shade. Over it: the hours on the move, segment by segment, each wholly on or off
+            SegmentedCircularProgressIndicator(
+                segmentCount = count,
+                progress = { coming },
+                modifier = Modifier.fillMaxSize().padding(RING_INSET),
+                // Wear counts its angles from three o'clock: the top is 270°
+                startAngle = TOP,
+                endAngle = TOP,
+                colors = ProgressIndicatorDefaults.colors(indicatorColor = colorResource(R.color.health_move_pending), trackColor = track),
+                strokeWidth = RING,
+                gapSize = RING_GAP,
+            )
+            SegmentedCircularProgressIndicator(
+                segmentCount = count,
+                segmentValue = lit,
+                modifier = Modifier.fillMaxSize().padding(RING_INSET),
+                startAngle = TOP,
+                endAngle = TOP,
+                colors = ProgressIndicatorDefaults.colors(indicatorColor = move, trackColor = Color.Transparent),
+                strokeWidth = RING,
+                gapSize = RING_GAP,
+            )
         }
         // The left arc: the steps toward their goal, from the lower left upward (the design's 200° to 340°, counted
         // from the top). It begins after its icon, which stands at the arc's own start (board HK01)
@@ -137,17 +146,14 @@ private fun Small(icon: Int, color: Color, text: String) {
     }
 }
 
-private const val HOURS = 24
 private const val TOP = 270f
 
 // The design's measures (SPEC §3.1)
 private val RING = 5.dp
-private val RING_GAP = 3.dp
-private val RING_INSET = CircularProgressIndicatorDefaults.FullScreenPadding
-private val TICK = 1.5.dp
 
-/** How far the tick of now reaches beyond the ring on each side. */
-private val TICK_OVER = 1.5.dp
+/** The same between the segments however many there are (SPEC §3.1, revision 4). */
+private val RING_GAP = 3.5.dp
+private val RING_INSET = CircularProgressIndicatorDefaults.FullScreenPadding
 private val ARC = 8.dp
 private val ARC_RADIUS = 84.dp
 private const val ARC_START = 110f
