@@ -1,5 +1,6 @@
 plugins {
     alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
     alias(libs.plugins.room)
 }
@@ -7,7 +8,7 @@ plugins {
 android {
     namespace = "sh.hnet.watch.health"
     compileSdk {
-        // As the watch's other apps (the screens will need it: Compose 1.13 wants at least 37.1)
+        // 37.2: Compose 1.13 (BOM 2026.12.00) needs at least 37.1
         version = release(37) { minorApiLevel = 2 }
     }
     buildToolsVersion = "37.0.0"
@@ -37,6 +38,9 @@ android {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
     }
+    buildFeatures {
+        compose = true
+    }
     androidResources {
         generateLocaleConfig = true
         // Libraries' translations limited to the app's languages
@@ -61,7 +65,20 @@ tasks.configureEach {
 
 dependencies {
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.lifecycle.runtime.compose)
     implementation(libs.kotlinx.coroutines.android)
+
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.ui)
+    implementation(libs.compose.ui.tooling.preview)
+    debugImplementation(libs.compose.ui.tooling)
+    implementation(libs.wear.compose.material3)
+    implementation(libs.wear.compose.foundation)
+    implementation(libs.wear.compose.navigation3)
+    implementation(libs.navigation3.runtime)
+    implementation(libs.navigation3.ui)
+
     implementation(libs.datastore.preferences)
     implementation(libs.room.runtime)
     implementation(libs.sqlite.framework)

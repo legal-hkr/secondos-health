@@ -1,6 +1,7 @@
 package sh.hnet.watch.health.profile
 
 import android.content.Context
+import android.util.Log
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -10,8 +11,10 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import java.io.IOException
 import java.time.Year
 
 // A file that can't be read starts over empty: the profile is asked for again, the counting goes on (review)
@@ -75,6 +78,8 @@ data class ProfileValues(
     /** The step length last measured with GPS, in millimetres, and the day it was measured (days since 1970, the watch's zone); 0 before any. */
     val measuredStrideMm: Int,
     val measuredStrideDay: Long,
+    /** The profile was shown for filling in, the first time Health opened (design SPEC §3.5: asked once). */
+    val asked: Boolean,
 ) {
     operator fun get(number: ProfileNumber): Int = numbers[number] ?: number.unset
 
@@ -97,13 +102,20 @@ data class ProfileValues(
  * watch has been unlocked since its start. The watch is their source; the phone changes them through the bridge.
  */
 class Profile(private val context: Context) {
-    val values: Flow<ProfileValues> = context.profileStore.data.map { prefs ->
+    // A file that can't be read just now reads as one never written (DataStore's own advice): the counting goes on
+    // with the defaults instead of standing still (review). What failed is said by its class
+    val values: Flow<ProfileValues> = context.profileStore.data.catch { e ->
+        if (e !is IOException) throw e
+        Log.w(TAG, "Profile not read: ${e.javaClass.simpleName}")
+        emit(emptyPreferences())
+    }.map { prefs ->
         ProfileValues(
             numbers = ProfileNumber.entries.associateWith { number -> prefs[intPreferencesKey(number.key)]?.takeIf { number.takes(it.toLong(), Year.now().value) } ?: number.unset },
             sex = prefs[SEX]?.takeIf { it in Sex.CHOICES }.orEmpty(),
             autoCalibration = prefs[AUTO_CALIBRATION] ?: true,
             measuredStrideMm = prefs[MEASURED_STRIDE] ?: 0,
             measuredStrideDay = prefs[MEASURED_STRIDE_DAY] ?: 0,
+            asked = prefs[ASKED] ?: false,
         )
     }
 
@@ -143,10 +155,17 @@ class Profile(private val context: Context) {
         context.profileStore.edit { it[AUTO_CALIBRATION] = on }
     }
 
+    /** The profile's first showing is over: it isn't put before the user again. */
+    suspend fun setAsked() {
+        context.profileStore.edit { it[ASKED] = true }
+    }
+
     private companion object {
+        const val TAG = "Health"
         val SEX = stringPreferencesKey(Sex.KEY)
         val AUTO_CALIBRATION = booleanPreferencesKey(AUTO_CALIBRATION_KEY)
         val MEASURED_STRIDE = intPreferencesKey("measured_stride_mm")
         val MEASURED_STRIDE_DAY = longPreferencesKey("measured_stride_day")
+        val ASKED = booleanPreferencesKey("profile_asked")
     }
 }

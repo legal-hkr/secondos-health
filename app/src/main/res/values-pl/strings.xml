@@ -1,4 +1,78 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- From the design's strings (handoff revision 3, reviewed by the translator): those of the screens built so far. -->
 <resources>
-    <string name="app_name">Zdrowie</string>
+    <string name="app_health">Zdrowie</string>
+    <string name="button_delete_all">Usuń wszystkie dane</string>
+    <string name="button_done">Gotowe</string>
+    <string name="button_settings">Ustawienia</string>
+    <string name="button_type_own">Wpisz własną</string>
+    <plurals name="count_steps">
+        <item quantity="one">%s krok</item>
+        <item quantity="few">%s kroki</item>
+        <item quantity="many">%s kroków</item>
+        <item quantity="other">%s kroku</item>
+    </plurals>
+    <string name="label_approximate">Wartości przybliżone</string>
+    <string name="label_average">Średnio: %s</string>
+    <string name="label_biological_sex">Płeć biologiczna</string>
+    <string name="label_birth_year">Rok urodzenia</string>
+    <string name="label_body_fat">Tkanka tłuszczowa</string>
+    <string name="label_deleted">Usunięto</string>
+    <string name="label_distance">Dystans</string>
+    <string name="label_goal">Cel: %s</string>
+    <string name="label_height">Wzrost</string>
+    <string name="label_profile_incomplete">Profil – niepełny</string>
+    <string name="label_steps">Kroki</string>
+    <string name="label_today">Dzisiaj</string>
+    <string name="label_weight">Waga</string>
+    <string name="msg_delete_all">Tej operacji nie można cofnąć. Telefon zachowa dane, które już ma.</string>
+    <string name="msg_privacy">Dane o zdrowiu zostają na zegarku i w telefonie.</string>
+    <string name="option_female">Kobieta</string>
+    <string name="option_male">Mężczyzna</string>
+    <string name="source_gps">Z GPS: %s</string>
+    <string name="source_gps_inline">z GPS: %s</string>
+    <string name="source_height">Ze wzrostu</string>
+    <string name="source_typed">Wpisana</string>
+    <string name="title_30_days">30 dni</string>
+    <string name="title_7_days">7 dni</string>
+    <string name="title_about">O aplikacji</string>
+    <string name="title_delete_all">Usunąć wszystkie dane?</string>
+    <string name="title_goals">Cele</string>
+    <string name="title_profile">Profil</string>
+    <string name="title_step_length">Długość kroku</string>
+    <plurals name="unit_hours">
+        <item quantity="one">%d godz.</item>
+        <item quantity="few">%d godz.</item>
+        <item quantity="many">%d godz.</item>
+        <item quantity="other">%d godz.</item>
+    </plurals>
+    <string name="value_not_set">Nie podano</string>
+    <string name="value_with_goal">%1$s, cel: %2$s</string>
+
+    <!-- Not in the handoff, to be reviewed: the hours on the dial in their shortest form ("4 h": the dial has no room for "godz." beside a distance with its unit); the word under the dial's steps; the last day under the 30 days' chart; the dial read out before the energy's stage (the handoff's sentence names the energy and the hours' goal); and the step length's other sources after a comma, as "z GPS" has it ("71 cm, ze wzrostu"). -->
+    <plurals name="unit_hours_dial">
+        <item quantity="one">%d h</item>
+        <item quantity="few">%d h</item>
+        <item quantity="many">%d h</item>
+        <item quantity="other">%d h</item>
+    </plurals>
+    <string name="unit_steps">kroki</string>
+    <string name="date_today">dziś</string>
+    <string name="cd_day_dial">Dzisiaj: %1$s z %2$s kroków, %3$s, w ruchu %4$s</string>
+    <string name="source_height_inline">ze wzrostu</string>
+    <string name="source_typed_inline">wpisana</string>
+
+    <!-- The handoff's two sentences as plurals, to be reviewed: the days are those the watch has counted on, one on the first day ("0 z 1 dnia"). -->
+    <plurals name="label_goal_reached_days">
+        <item quantity="one">Cel osiągnięty: %1$d z %2$d dnia</item>
+        <item quantity="few">Cel osiągnięty: %1$d z %2$d dni</item>
+        <item quantity="many">Cel osiągnięty: %1$d z %2$d dni</item>
+        <item quantity="other">Cel osiągnięty: %1$d z %2$d dnia</item>
+    </plurals>
+    <plurals name="cd_chart">
+        <item quantity="one">%1$s: cel osiągnięty %2$d z %3$d dnia</item>
+        <item quantity="few">%1$s: cel osiągnięty %2$d z %3$d dni</item>
+        <item quantity="many">%1$s: cel osiągnięty %2$d z %3$d dni</item>
+        <item quantity="other">%1$s: cel osiągnięty %2$d z %3$d dnia</item>
+    </plurals>
 </resources>

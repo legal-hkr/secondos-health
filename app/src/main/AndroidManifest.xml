@@ -25,10 +25,26 @@
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:directBootAware="true"
-        android:icon="@android:drawable/sym_def_app_icon"
-        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:label="@string/app_health"
         android:persistent="true"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Health"
         tools:ignore="DataExtractionRules">
+
+        <!-- Zdrowie (Health): the day, the measures and their settings. Not before the first unlock: its screens
+             show what lies in the user's storage. -->
+        <activity
+            android:name=".HealthActivity"
+            android:directBootAware="false"
+            android:exported="true"
+            android:launchMode="singleTask">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
 
         <provider
             android:name=".provider.OptionsProvider"

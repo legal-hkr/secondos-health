@@ -12,6 +12,7 @@ import androidx.room3.Room
 import androidx.room3.RoomDatabase
 import androidx.room3.Transaction
 import androidx.sqlite.driver.AndroidSQLiteDriver
+import kotlinx.coroutines.flow.Flow
 
 /**
  * One minute someone walked in (LOGIKA §4): its start in minutes since 1970 (UTC), the steps made in it and the
@@ -44,6 +45,16 @@ interface StepDao {
 
     @Query("SELECT * FROM ledger WHERE id = 0")
     suspend fun ledger(): Ledger?
+
+    // For the screens: each tells again when what it shows changed
+    @Query("SELECT * FROM day WHERE day = :day")
+    fun observeDay(day: Long): Flow<Day?>
+
+    @Query("SELECT * FROM minute WHERE minute >= :from AND minute < :until ORDER BY minute")
+    fun observeMinutes(from: Long, until: Long): Flow<List<Minute>>
+
+    @Query("SELECT * FROM day WHERE day >= :from AND day <= :to ORDER BY day")
+    fun observeDays(from: Long, to: Long): Flow<List<Day>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun put(minute: Minute)

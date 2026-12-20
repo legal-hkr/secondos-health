@@ -1,0 +1,63 @@
+package sh.hnet.watch.health.ui
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import sh.hnet.watch.health.HealthApplication
+import sh.hnet.watch.health.data.Recorder
+import sh.hnet.watch.health.data.Span
+import sh.hnet.watch.health.data.Sum
+import sh.hnet.watch.health.profile.ProfileNumber
+import sh.hnet.watch.health.profile.ProfileValues
+
+/**
+ * The day it is, as the screens show it: the [steps] and the way they made, in millimetres, the steps [goal] of now,
+ * what each hour of the clock holds and the hours the person moved in.
+ */
+data class Today(val steps: Int, val distance: Long, val goal: Int, val byHour: List<Sum>, val hours: Set<Int>, val profile: ProfileValues)
+
+/**
+ * The day of [moment], followed while Health is on screen: told again when steps are written and when the profile or
+ * the goal changes – and not otherwise. Null until it has been read. Read in one place, for every screen: a screen
+ * come back to has its numbers at once.
+ */
+@Composable
+fun rememberToday(store: HealthApplication.Store, moment: Moment): Today? {
+    val day = moment.day
+    val zone = moment.zone
+    val flow = remember(store, day, zone) {
+        val dao = store.database.steps()
+        val minutes = Recorder.minutesOf(day, zone)
+        combine(dao.observeDay(day), dao.observeMinutes(minutes.first, minutes.last + 1), store.values) { row, of, profile ->
+            Today(row?.steps ?: 0, row?.distance ?: 0, profile[ProfileNumber.GOAL_STEPS], Recorder.byHour(of, zone), Recorder.hoursOnTheMove(of, zone), profile)
+        }.distinctUntilChanged().flowOn(Dispatchers.Default)
+    }
+    val today by flow.collectAsStateWithLifecycle(initialValue = null)
+    return today
+}
+
+/** The seven days and the thirty that end with the day of [moment] (SPEC §3.3), followed as [rememberToday] is. Null until read. */
+data class Spans(val week: Span, val month: Span)
+
+@Composable
+fun rememberSpans(store: HealthApplication.Store, moment: Moment): Spans? {
+    val day = moment.day
+    val flow = remember(store, day) {
+        val dao = store.database.steps()
+        dao.observeDays(day - MONTH + 1, day).map { days ->
+            val first = days.minOfOrNull { it.day }
+            Spans(Recorder.span(days, day, WEEK, first), Recorder.span(days, day, MONTH, first))
+        }.distinctUntilChanged().flowOn(Dispatchers.Default)
+    }
+    val spans by flow.collectAsStateWithLifecycle(initialValue = null)
+    return spans
+}
+
+const val WEEK = 7
+const val MONTH = 30

@@ -5,6 +5,7 @@ import org.junit.Test
 import sh.hnet.watch.health.data.Day
 import sh.hnet.watch.health.data.Minute
 import sh.hnet.watch.health.data.Recorder
+import sh.hnet.watch.health.data.Sum
 import sh.hnet.watch.health.profile.ProfileNumber
 import sh.hnet.watch.health.profile.Stride
 import sh.hnet.watch.health.steps.MinuteSteps
@@ -95,5 +96,64 @@ class RecorderTest {
         assertEquals(true, ProfileNumber.GOAL_STEPS.takes(30_000, 2026))
         assertEquals(ProfileNumber.STRIDE_MM, ProfileNumber.of("health_stride_mm"))
         assertEquals(null, ProfileNumber.of("health_unknown"))
+    }
+
+    @Test fun theHoursOfTheClockHoldTheirMinutes() {
+        val minutes = listOf(
+            Minute(minuteAt("2026-12-20", "00:00", warsaw), 10, 8_000),
+            Minute(minuteAt("2026-12-20", "07:59", warsaw), 20, 16_000),
+            Minute(minuteAt("2026-12-20", "08:00", warsaw), 30, 24_000),
+            Minute(minuteAt("2026-12-20", "08:30", warsaw), 5, 4_000),
+            Minute(minuteAt("2026-12-20", "23:59", warsaw), 1, 800),
+        )
+        val hours = Recorder.byHour(minutes, warsaw)
+        assertEquals(24, hours.size)
+        assertEquals(Sum(10, 8_000), hours[0])
+        assertEquals(Sum(20, 16_000), hours[7])
+        assertEquals(Sum(35, 28_000), hours[8])
+        assertEquals(Sum(1, 800), hours[23])
+        assertEquals(Sum(0, 0), hours[12])
+    }
+
+    @Test fun theHourThatComesTwiceHoldsBoth() {
+        // 25 Oct 2026 in Warsaw: the clocks go back at 3:00, and 2:30 comes twice, an hour apart
+        val first = LocalDateTime.parse("2026-10-25T00:30").atZone(ZoneId.of("UTC")).toEpochSecond() / 60
+        val hours = Recorder.byHour(listOf(Minute(first, 100, 80_000), Minute(first + 60, 50, 40_000)), warsaw)
+        assertEquals(Sum(150, 120_000), hours[2])
+    }
+
+    @Test fun aRunOfDaysCountsFromTheFirstDayCounted() {
+        val today = LocalDate.parse("2026-12-20").toEpochDay()
+        // Counting began three days ago; yesterday nothing was counted at all
+        val days = listOf(Day(today - 3, 9000, 7_200_000, 8000), Day(today - 2, 4000, 3_200_000, 8000), Day(today, 8000, 6_400_000, 8000))
+        val week = Recorder.span(days, today, 7, firstDay = today - 3)
+        assertEquals(7, week.days.size)
+        assertEquals(today - 6, week.days.first().day)
+        assertEquals(Day(today - 1, 0, 0, 0), week.days[5])
+        assertEquals(4, week.counted)
+        // The first and the last met their goal; the empty day and the short one didn't
+        assertEquals(2, week.reached)
+        assertEquals(21_000 / 4, week.averageSteps)
+        assertEquals(16_800_000L / 4, week.averageDistance)
+    }
+
+    @Test fun aRunOfDaysIsItsWholeLengthOnceCountingIsOlder() {
+        val today = LocalDate.parse("2026-12-20").toEpochDay()
+        val days = listOf(Day(today - 6, 7000, 5_600_000, 7000), Day(today, 700, 560_000, 8000))
+        val week = Recorder.span(days, today, 7, firstDay = today - 400)
+        assertEquals(7, week.counted)
+        // A day is measured against the goal it had, not against today's
+        assertEquals(1, week.reached)
+        assertEquals(1100, week.averageSteps)
+    }
+
+    @Test fun aRunOfDaysBeforeAnythingWasCountedIsEmpty() {
+        val today = LocalDate.parse("2026-12-20").toEpochDay()
+        val week = Recorder.span(emptyList(), today, 7, firstDay = null)
+        assertEquals(7, week.days.size)
+        assertEquals(0, week.counted)
+        assertEquals(0, week.reached)
+        assertEquals(0, week.averageSteps)
+        assertEquals(0L, week.averageDistance)
     }
 }

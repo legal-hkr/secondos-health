@@ -17,23 +17,31 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import sh.hnet.watch.health.data.HealthDatabase
 import sh.hnet.watch.health.data.Ledger
 import sh.hnet.watch.health.data.Recorder
 import sh.hnet.watch.health.data.StepDao
 import sh.hnet.watch.health.profile.Profile
 import sh.hnet.watch.health.profile.ProfileNumber
+import sh.hnet.watch.health.profile.ProfileValues
 import sh.hnet.watch.health.provider.HealthProvider
 import sh.hnet.watch.health.provider.OptionsProvider
 import sh.hnet.watch.health.steps.StepLedger
 import sh.hnet.watch.health.steps.StepReading
 import sh.hnet.watch.health.steps.StepSensor
 import java.time.ZoneId
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Health's one process, persistent (LOGIKA §3, §16): it listens to the step counter from the watch's start – the
@@ -44,34 +52,62 @@ class HealthApplication : Application() {
     // Each job stands alone: one that fails ends by itself, and is said by its class only – never by what it held
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e -> Log.e(TAG, "Unhandled: ${e.javaClass.simpleName}") })
 
-    /** What lives in the user's storage. */
-    class Store(val database: HealthDatabase, val profile: Profile)
+    /** What lives in the user's storage. [values]: the profile and the goals as they are now, for the screens – there from the start, so that no screen has to wait for them. */
+    class Store(val database: HealthDatabase, val profile: Profile, val values: StateFlow<ProfileValues>)
 
-    /** There once the watch has been unlocked since its start; null before. */
-    @Volatile var store: Store? = null
-        private set
+    private val opened = MutableStateFlow<Store?>(null)
+
+    /** The user's storage: there once the watch has been unlocked since its start; null before. */
+    val stores: StateFlow<Store?> = opened.asStateFlow()
+    val store: Store? get() = opened.value
 
     /** Whether the step counter is listened to: false on a watch without one, or without the permission. */
     @Volatile var listening = false
         private set
 
-    // The counter's readings on their way to the database: held here while the storage is closed
-    private val readings = Channel<List<StepReading>>(Channel.UNLIMITED)
+    // What the one job that writes has to do, in the order it came: the counter's readings on their way to the
+    // database – held here while the storage is closed –, and what the screens ask of it
+    private sealed interface Work
+    private class Steps(val readings: List<StepReading>) : Work
 
-    // Someone looks at the steps now: what has come is written at once, not gathered first
-    private val wanted = AtomicBoolean()
+    /** Everything counted until [at] (elapsedRealtime) is to be forgotten (SPEC §7.1); [done] hears whether it was. */
+    private class Forget(val at: Long, val done: CompletableDeferred<Boolean>) : Work
+    private val work = Channel<Work>(Channel.UNLIMITED)
+
+    // Ends a gathering under way: someone looks, or asks for everything to be forgotten. One left over from a
+    // moment when nothing was gathered ends the next gathering early, once: harmless
+    private val hurry = Channel<Unit>(Channel.CONFLATED)
+
+    // Until when (elapsedRealtime) the steps are written as they come, not gathered first: someone looked a moment ago
+    @Volatile private var lookedUntil = 0L
+
+    // How many screens show the steps now: while there is one, the counter is asked for its steps every few seconds
+    private val watchers = MutableStateFlow(0)
     private lateinit var sensor: StepSensor
 
     override fun onCreate() {
         super.onCreate()
-        sensor = StepSensor(this) { readings.trySend(it) }
+        sensor = StepSensor(this) { work.trySend(Steps(it)) }
         listening = sensor.start()
+        // The steps as they are made, for as long as a screen shows them: the counter hands them over in batches of
+        // minutes otherwise. Nothing is written, and nothing redrawn, while no step comes
+        scope.launch {
+            watchers.map { it > 0 }.distinctUntilChanged().collectLatest { watched ->
+                // Not listened to (no counter, no permission): tried once more as a screen opens, not every time round
+                if (watched) listen()
+                while (watched) {
+                    look()
+                    delay(LIVE_MS)
+                }
+            }
+        }
         scope.launch {
             awaitUnlocked()
             // Not listened to at the start (the permission came later): tried again now
             listen()
-            val opened = Store(HealthDatabase.open(this@HealthApplication), Profile(this@HealthApplication))
-            store = opened
+            val profile = Profile(this@HealthApplication)
+            val opened = Store(HealthDatabase.open(this@HealthApplication), profile, profile.values.stateIn(scope, SharingStarted.Eagerly, profile.now()))
+            this@HealthApplication.opened.value = opened
             // Whoever asked before the storage opened, and got nothing, hears that there is something now
             contentResolver.notifyChange(OptionsProvider.URI, null)
             contentResolver.notifyChange(HealthProvider.URI, null)
@@ -90,8 +126,35 @@ class HealthApplication : Application() {
     /** Asks the counter for the steps it holds, to be written at once: for whoever shows them as they are made. */
     fun refresh() {
         listen()
-        wanted.set(true)
+        look()
+    }
+
+    private fun look() {
+        lookedUntil = SystemClock.elapsedRealtime() + LOOKED_MS
+        // What has come already is written now, what the counter still holds right after
+        hurry.trySend(Unit)
         sensor.flush()
+    }
+
+    /** A screen shows the steps from now until [unwatch]: they are brought as they are made. */
+    fun watch() {
+        watchers.update { it + 1 }
+    }
+
+    fun unwatch() {
+        watchers.update { (it - 1).coerceAtLeast(0) }
+    }
+
+    /**
+     * Forgets everything counted until now (SPEC §7.1); the profile and the goals stay. Done by the job that writes,
+     * in its turn: no step made before the request is written after it – not those waiting to be written, not those
+     * the counter still holds, not those of a batch that couldn't be written. False if it couldn't be done.
+     */
+    suspend fun forgetAll(): Boolean {
+        val done = CompletableDeferred<Boolean>()
+        work.trySend(Forget(SystemClock.elapsedRealtime(), done))
+        hurry.trySend(Unit)
+        return done.await()
     }
 
     private fun listen() {
@@ -102,43 +165,87 @@ class HealthApplication : Application() {
     private suspend fun record(store: Store) {
         val dao = store.database.steps()
         var ledger: StepLedger? = null
+        // Steps made until then (elapsedRealtime) are forgotten: the counter may still hand some over
+        var forgottenAt = Long.MIN_VALUE
         while (true) {
-            val batch = ArrayList(readings.receive())
-            // While the watch is awake the steps come one by one: written together every few seconds, not each in a
-            // write of its own (review) – unless someone is looking
-            if (!wanted.getAndSet(false)) delay(GATHER_MS)
-            while (true) batch += readings.tryReceive().getOrNull() ?: break
-            // What the ledger held before this batch: where it goes back to if the batch can't be written
-            val before = ledger?.let { it.lastCount to it.lastElapsed }
-            try {
-                val current = ledger ?: ledger(dao).also { ledger = it }
-                val now = SystemClock.elapsedRealtime()
-                // The time of day of each step, worked out now: the watch's clock may have been set since the step was made
-                val steps = current.take(batch, startedAt = System.currentTimeMillis() - now, now = now)
-                val count = current.lastCount ?: continue
-                val profile = store.profile.now()
-                val minutes = Recorder.minutes(steps, profile.strideMm)
-                dao.add(
-                    minutes,
-                    Recorder.days(minutes, ZoneId.systemDefault(), profile[ProfileNumber.GOAL_STEPS]),
-                    Ledger(count = count, elapsed = current.lastElapsed ?: 0),
-                    Recorder.keptFrom(System.currentTimeMillis() / StepLedger.MINUTE_MS),
-                )
-                if (steps.isNotEmpty()) contentResolver.notifyChange(HealthProvider.URI, null)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // Not written: the ledger goes back to what the database says – or, if that can't be read either, to
-                // what it held before – and the counter's next reading brings these steps again. What went wrong is
-                // said, never what was counted
-                Log.w(TAG, "Steps not written: ${e.javaClass.simpleName}")
-                ledger = try {
-                    ledger(dao)
+            val batch = ArrayList<StepReading>()
+            var forget: Forget? = null
+            // The steps come one by one or in small batches: written together every few seconds, not each in a write
+            // of its own (review) – unless someone is looking, or asks for everything to be forgotten
+            var next: Work? = work.receive()
+            if (next is Steps && SystemClock.elapsedRealtime() >= lookedUntil) withTimeoutOrNull(GATHER_MS) { hurry.receive() }
+            while (next != null && forget == null) {
+                when (val item = next) {
+                    is Steps -> batch += item.readings
+                    // What came before the request is written first, then forgotten with the rest; what comes after it waits its turn
+                    is Forget -> forget = item
+                }
+                next = if (forget == null) work.tryReceive().getOrNull() else null
+            }
+            if (batch.isNotEmpty()) ledger = write(store, dao, ledger, batch, forgottenAt)
+            forget?.let { asked ->
+                val forgotten = try {
+                    dao.forgetAll()
+                    true
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    before?.let { StepLedger(it.first, it.second) }
+                    Log.w(TAG, "Not forgotten: ${e.javaClass.simpleName}")
+                    false
                 }
+                if (forgotten) {
+                    forgottenAt = asked.at
+                    contentResolver.notifyChange(HealthProvider.URI, null)
+                }
+                asked.done.complete(forgotten)
+            }
+        }
+    }
+
+    /**
+     * Writes [batch] down and returns the ledger after it: the one given, moved on – or, if the batch couldn't be
+     * written, the one to go on from. Steps made until [forgottenAt] are accounted for and not written.
+     */
+    private suspend fun write(store: Store, dao: StepDao, ledger: StepLedger?, batch: List<StepReading>, forgottenAt: Long): StepLedger? {
+        // What the ledger held before this batch: where it goes back to if the batch can't be written
+        val before = ledger?.let { it.lastCount to it.lastElapsed }
+        try {
+            val current = ledger ?: ledger(dao)
+            val now = SystemClock.elapsedRealtime()
+            // The time of day of each step, worked out now: the watch's clock may have been set since the step was made
+            val startedAt = System.currentTimeMillis() - now
+            val (forgotten, kept) = batch.partition { it.elapsed <= forgottenAt }
+            if (forgotten.isNotEmpty()) current.take(forgotten, startedAt, now)
+            // The first reading after everything was forgotten only moves the ledger on: what it adds to the ledger's
+            // last can't be told from what was forgotten – readings between the two may have gone unwritten (review).
+            // One step is lost to it, once
+            val base = if (forgottenAt != Long.MIN_VALUE && (current.lastElapsed ?: Long.MIN_VALUE) <= forgottenAt) kept.take(1) else emptyList()
+            if (base.isNotEmpty()) current.take(base, startedAt, now)
+            val steps = current.take(kept.drop(base.size), startedAt, now)
+            val count = current.lastCount ?: return current
+            val profile = store.profile.now()
+            val minutes = Recorder.minutes(steps, profile.strideMm)
+            dao.add(
+                minutes,
+                Recorder.days(minutes, ZoneId.systemDefault(), profile[ProfileNumber.GOAL_STEPS]),
+                Ledger(count = count, elapsed = current.lastElapsed ?: 0),
+                Recorder.keptFrom(System.currentTimeMillis() / StepLedger.MINUTE_MS),
+            )
+            if (steps.isNotEmpty()) contentResolver.notifyChange(HealthProvider.URI, null)
+            return current
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Not written: the ledger goes back to what the database says – or, if that can't be read either, to
+            // what it held before – and the counter's next reading brings these steps again. What went wrong is
+            // said, never what was counted
+            Log.w(TAG, "Steps not written: ${e.javaClass.simpleName}")
+            return try {
+                ledger(dao)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                before?.let { StepLedger(it.first, it.second) }
             }
         }
     }
@@ -169,5 +276,11 @@ class HealthApplication : Application() {
 
         /** How long steps are gathered before they are written when nobody is looking. */
         const val GATHER_MS = 10_000L
+
+        /** How often the counter is asked for its steps while a screen shows them. */
+        const val LIVE_MS = 2_000L
+
+        /** How long after a look the steps are still written as they come: longer than [LIVE_MS], so that looking on keeps it so. */
+        const val LOOKED_MS = 3_000L
     }
 }
