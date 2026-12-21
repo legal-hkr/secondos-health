@@ -1,10 +1,14 @@
 package sh.hnet.watch.health
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.flow.filterNotNull
@@ -33,8 +37,15 @@ class HealthActivity : ComponentActivity() {
             }
         }
         setContent {
-            HealthTheme { HealthNav(navigation.backStack, app, onFinish = ::finish) }
+            HealthTheme { HealthNav(navigation, app, onFinish = ::finish) }
         }
+    }
+
+    /** Opened again while it was still there – from the app list, after the crown had left it: it starts anew (owner's D126). */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        navigation.startAnew()
     }
 
     override fun onStart() {
@@ -51,4 +62,20 @@ class HealthActivity : ComponentActivity() {
 /** Health's back stack, kept while the activity is recreated for a configuration change. */
 class Navigation : ViewModel() {
     val backStack = mutableStateListOf<Route>()
+
+    /**
+     * Counted up whenever Zdrowie is to start anew: opened again (owner's D126: always at the picture, wherever it
+     * was left), or everything deleted. The first screen shows its picture then, its lists at their tops.
+     */
+    var starts by mutableIntStateOf(0)
+        private set
+
+    /**
+     * Back to the first screen, and [starts] counted up. The profile's first showing stays on top of it: it is there
+     * until it is left (SPEC §3.5).
+     */
+    fun startAnew() {
+        while (backStack.size > 1 && backStack.last() != Route.Profile(first = true)) backStack.removeAt(backStack.lastIndex)
+        starts++
+    }
 }

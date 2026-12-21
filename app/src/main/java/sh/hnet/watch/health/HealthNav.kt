@@ -5,11 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.entryProvider
@@ -29,7 +25,6 @@ import sh.hnet.watch.health.ui.HealthTimeText
 import sh.hnet.watch.health.ui.MeasureScreen
 import sh.hnet.watch.health.ui.NumberScreen
 import sh.hnet.watch.health.ui.PAGES
-import sh.hnet.watch.health.ui.PAGE_PICTURE
 import sh.hnet.watch.health.ui.ProfileScreen
 import sh.hnet.watch.health.ui.StepLengthScreen
 import sh.hnet.watch.health.ui.rememberMoment
@@ -43,7 +38,8 @@ import sh.hnet.watch.health.ui.rememberToday
  * of its first page ([DayScreen]).
  */
 @Composable
-fun HealthNav(backStack: SnapshotStateList<Route>, app: HealthApplication, onFinish: () -> Unit) {
+fun HealthNav(navigation: Navigation, app: HealthApplication, onFinish: () -> Unit) {
+    val backStack = navigation.backStack
     val opened by app.stores.collectAsStateWithLifecycle()
     val store = opened
     // Before the storage is open, and before the first screen is known: black, for a moment
@@ -62,10 +58,10 @@ fun HealthNav(backStack: SnapshotStateList<Route>, app: HealthApplication, onFin
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
         return
     }
-    // Which of the first screen's pages is shown: here, so that deleting everything can send it back to the picture
-    val pages = rememberPagerState(pageCount = { PAGES })
-    var forgettings by rememberSaveable { mutableIntStateOf(0) }
-    val scope = rememberCoroutineScope()
+    // Which of the first screen's pages is shown: a new state, at the picture, whenever Zdrowie starts anew – opened
+    // again (owner's D126), or everything deleted
+    val starts = navigation.starts
+    val pages = key(starts) { rememberPagerState(pageCount = { PAGES }) }
     // A screen still takes taps while it leaves: a second tap opens nothing twice, and closes nothing further (review)
     fun go(route: Route) {
         if (backStack.lastOrNull() != route) backStack.add(route)
@@ -89,15 +85,8 @@ fun HealthNav(backStack: SnapshotStateList<Route>, app: HealthApplication, onFin
             entryProvider = entryProvider {
                 // The first screen closes Zdrowie itself, from the screen's edge: its pages have the swipe everywhere else
                 entry<Route.Day> {
-                    DayScreen(
-                        pages, forgettings, today, moment.hour, app, store, sending, ::go,
-                        onForgotten = {
-                            // Zdrowie opens on its empty day (SPEC §7.1): at the picture, the lists at their tops
-                            forgettings++
-                            scope.launch { pages.scrollToPage(PAGE_PICTURE) }
-                        },
-                        onFinish = onFinish,
-                    )
+                    // Everything deleted: Zdrowie opens on its empty day (SPEC §7.1), at the picture, the lists at their tops
+                    DayScreen(pages, starts, today, moment.hour, app, store, sending, ::go, onForgotten = navigation::startAnew, onFinish = onFinish)
                 }
                 entry<Route.Of> { route ->
                     // Only the energy's screen follows the minute: its total grows with the day

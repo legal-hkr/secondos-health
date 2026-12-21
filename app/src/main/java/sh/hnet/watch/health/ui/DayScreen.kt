@@ -57,15 +57,15 @@ import sh.hnet.watch.health.data.Energy
  * anywhere on the picture was its own and turned no page (seen on the emulator) –, the pager has every gesture and
  * hands the box those that begin at the edge and go right.
  *
- * [pages]: which page is shown, kept by the navigation – it comes back to the picture when everything was deleted.
- * [forgettings]: how often everything was deleted while Zdrowie was open – the pages are new ones after each, their
- * lists at the top again. [hour]: the hour of the clock it is; not the minute, which would have the screen worked
- * out anew every minute.
+ * [pages]: which page is shown, kept by the navigation – a new state, at the picture, whenever Zdrowie starts anew
+ * (opened again, or everything deleted). [starts]: how often it has: the pages are new ones after each, their lists
+ * at the top again. [hour]: the hour of the clock it is; not the minute, which would have the screen worked out anew
+ * every minute.
  */
 @Composable
 fun DayScreen(
     pages: PagerState,
-    forgettings: Int,
+    starts: Int,
     today: Today,
     hour: Int,
     app: HealthApplication,
@@ -88,7 +88,7 @@ fun DayScreen(
             modifier = Modifier.edgeSwipeToDismiss(dismissing, edge),
             flingBehavior = pageFling(pages),
             gestureInclusion = EVERY_GESTURE,
-            key = { forgettings * PAGES + it },
+            key = { starts * PAGES + it },
         ) { page ->
             AnimatedPage(pageIndex = page, pagerState = pages) {
                 when (page) {
@@ -218,7 +218,7 @@ private fun MeasuresPage(today: Today, go: (Route) -> Unit) {
 
 /** The first screen's pages, in their order. */
 const val PAGES = 3
-const val PAGE_PICTURE = 0
+private const val PAGE_PICTURE = 0
 private const val PAGE_MEASURES = 1
 
 /** How long the dots stay once a page rests: as long as Wear's scaffolds keep theirs. */
