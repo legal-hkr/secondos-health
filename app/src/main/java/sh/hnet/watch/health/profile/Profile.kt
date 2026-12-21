@@ -79,6 +79,9 @@ object Sex {
 /** The switch of the automatic step calibration (owner's D97: on by default; it works only while Location is on). */
 const val AUTO_CALIBRATION_KEY = "health_auto_calibration"
 
+/** Whether a goal reached is congratulated – the moment on screen and the quiet notification (owner, 21 Dec 2026: it can be turned off). On unless turned off. For good, as the other keys. */
+const val CONGRATULATIONS_KEY = "health_congratulations"
+
 /** Where the step length in use comes from (SPEC §3.5: "Ze wzrostu", "Z GPS: 12 gru", "Wpisana"). */
 enum class StrideSource { HEIGHT, GPS, TYPED }
 
@@ -95,6 +98,8 @@ data class ProfileValues(
     val numbers: Map<ProfileNumber, Int>,
     val sex: String,
     val autoCalibration: Boolean,
+    /** Whether a goal reached is congratulated. */
+    val congratulations: Boolean,
     /**
      * The step length measured with GPS, in millimetres – the median of the last few measurements –, and the day of
      * the last of them (days since 1970, the watch's zone); 0 before any.
@@ -179,6 +184,7 @@ class Profile(private val context: Context) {
             numbers = ProfileNumber.entries.associateWith { number -> prefs[intPreferencesKey(number.key)]?.takeIf { number.takes(it.toLong(), Year.now().value) } ?: number.unset },
             sex = prefs[SEX]?.takeIf { it in Sex.CHOICES }.orEmpty(),
             autoCalibration = prefs[AUTO_CALIBRATION] ?: true,
+            congratulations = prefs[CONGRATULATIONS] ?: true,
             measuredStrideMm = prefs[MEASURED_STRIDE] ?: 0,
             measuredStrideDay = prefs[MEASURED_STRIDE_DAY] ?: 0,
             measurements = measurements(prefs[MEASURED_STRIDES]).size,
@@ -246,6 +252,11 @@ class Profile(private val context: Context) {
         }
     }
 
+    /** Congratulations for a goal reached, on or off. What a day was congratulated for is kept either way: turned on again, old goals aren't news. */
+    suspend fun setCongratulations(on: Boolean) {
+        context.profileStore.edit { it[CONGRATULATIONS] = on }
+    }
+
     /** The profile's first showing is over: it isn't put before the user again. */
     suspend fun setAsked() {
         context.profileStore.edit { it[ASKED] = true }
@@ -255,6 +266,7 @@ class Profile(private val context: Context) {
         const val TAG = "Health"
         val SEX = stringPreferencesKey(Sex.KEY)
         val AUTO_CALIBRATION = booleanPreferencesKey(AUTO_CALIBRATION_KEY)
+        val CONGRATULATIONS = booleanPreferencesKey(CONGRATULATIONS_KEY)
         val MEASURED_STRIDE = intPreferencesKey("measured_stride_mm")
         val MEASURED_STRIDE_DAY = longPreferencesKey("measured_stride_day")
 

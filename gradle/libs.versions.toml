@@ -6,6 +6,7 @@ activityCompose = "1.13.1"
 lifecycle = "2.11.1"
 composeBom = "2026.12.00"
 wearCompose = "1.7.2"
+graphicsShapes = "1.0.1"
 navigation3 = "1.2.2"
 coroutines = "1.11.0"
 datastore = "1.3.0"
@@ -27,6 +28,7 @@ compose-ui-tooling-preview = { group = "androidx.compose.ui", name = "ui-tooling
 wear-compose-material3 = { group = "androidx.wear.compose", name = "compose-material3", version.ref = "wearCompose" }
 wear-compose-foundation = { group = "androidx.wear.compose", name = "compose-foundation", version.ref = "wearCompose" }
 wear-compose-navigation3 = { group = "androidx.wear.compose", name = "compose-navigation3", version.ref = "wearCompose" }
+graphics-shapes = { group = "androidx.graphics", name = "graphics-shapes", version.ref = "graphicsShapes" }
 navigation3-runtime = { group = "androidx.navigation3", name = "navigation3-runtime", version.ref = "navigation3" }
 navigation3-ui = { group = "androidx.navigation3", name = "navigation3-ui", version.ref = "navigation3" }
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }

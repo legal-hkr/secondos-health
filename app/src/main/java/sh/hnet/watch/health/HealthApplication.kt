@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.PowerManager
 import android.os.SystemClock
 import android.os.UserManager
 import android.util.Log
@@ -33,8 +34,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 import sh.hnet.watch.health.calibration.StrideCalibrator
 import sh.hnet.watch.health.data.HealthDatabase
 import sh.hnet.watch.health.data.Ledger
+import sh.hnet.watch.health.data.Congrats
 import sh.hnet.watch.health.data.Recorder
 import sh.hnet.watch.health.data.StepDao
+import sh.hnet.watch.health.congrats.CongratsGoals
+import sh.hnet.watch.health.congrats.Congratulator
 import sh.hnet.watch.health.profile.Profile
 import sh.hnet.watch.health.profile.ProfileNumber
 import sh.hnet.watch.health.profile.ProfileValues
@@ -62,6 +66,11 @@ class HealthApplication : Application() {
     class Store(val database: HealthDatabase, val profile: Profile, val values: StateFlow<ProfileValues>, val calibration: StrideCalibrator)
 
     private val opened = MutableStateFlow<Store?>(null)
+
+    /** Tells of goals reached: on screen, or as a notification. */
+    val congratulator by lazy { Congratulator(this) }
+
+    private val power by lazy { getSystemService(PowerManager::class.java) }
 
     /** The user's storage: there once the watch has been unlocked since its start; null before. */
     val stores: StateFlow<Store?> = opened.asStateFlow()
@@ -171,6 +180,8 @@ class HealthApplication : Application() {
                     }
                 }
             }
+            // Congratulations turned off: the card of a goal reached before goes with it
+            scope.launch { opened.profile.values.map { it.congratulations }.distinctUntilChanged().collect { on -> if (!on) congratulator.withdraw() } }
             record(opened)
         }
     }
@@ -242,9 +253,11 @@ class HealthApplication : Application() {
             // what comes after it waits its turn
             var then: Work? = null
             // The steps come one by one or in small batches: written together every few seconds, not each in a write
-            // of its own (review) – unless someone is looking, or asks for something else
+            // of its own (review) – unless someone is looking, or asks for something else. Nor while the screen is
+            // on: the watch is awake anyway, and a goal reached is told while its owner still looks – a few seconds
+            // later the screen is off again, and there would only ever be the card (review)
             var next: Work? = work.receive()
-            if (next is Steps && SystemClock.elapsedRealtime() >= lookedUntil) withTimeoutOrNull(GATHER_MS) { hurry.receive() }
+            if (next is Steps && SystemClock.elapsedRealtime() >= lookedUntil && !power.isInteractive) withTimeoutOrNull(GATHER_MS) { hurry.receive() }
             while (next != null && then == null) {
                 when (val item = next) {
                     is Steps -> batch += item.readings
@@ -258,10 +271,12 @@ class HealthApplication : Application() {
                 is Handed -> asked.waiting.forEach { it.done.complete(Unit) }
                 is Goal -> try {
                     val today = Recorder.dayOf(System.currentTimeMillis() / StepLedger.MINUTE_MS, ZoneId.systemDefault())
-                    when (asked.which) {
-                        Goal.Which.STEPS -> dao.setGoal(today, asked.value)
-                        Goal.Which.HOURS -> dao.setHoursGoal(today, asked.value)
-                        Goal.Which.ENERGY -> dao.setEnergyGoal(today, asked.value)
+                    dao.changeGoal(today) { day ->
+                        when (asked.which) {
+                            Goal.Which.STEPS -> setGoal(day, asked.value)
+                            Goal.Which.HOURS -> setHoursGoal(day, asked.value)
+                            Goal.Which.ENERGY -> setEnergyGoal(day, asked.value)
+                        }
                     }
                     contentResolver.notifyChange(HealthProvider.URI, null)
                 } catch (e: CancellationException) {
@@ -283,6 +298,8 @@ class HealthApplication : Application() {
                     if (forgotten) {
                         forgottenAt = asked.at
                         contentResolver.notifyChange(HealthProvider.URI, null)
+                        // What the card on the list says is of a day that is no longer there
+                        congratulator.withdraw()
                     }
                     asked.done.complete(forgotten)
                 }
@@ -315,15 +332,29 @@ class HealthApplication : Application() {
             val profile = store.profile.now()
             val minutes = Recorder.minutes(steps, profile.strideMm)
             val zone = ZoneId.systemDefault()
-            dao.add(
+            val today = Recorder.dayOf(System.currentTimeMillis() / StepLedger.MINUTE_MS, zone)
+            val earned = dao.add(
                 minutes,
                 Recorder.days(minutes, zone, profile[ProfileNumber.GOAL_STEPS], profile[ProfileNumber.GOAL_HOURS], profile.energyGoalKcal),
                 Ledger(count = count, elapsed = current.lastElapsed ?: 0),
                 Recorder.keptFrom(System.currentTimeMillis() / StepLedger.MINUTE_MS),
                 zone,
                 profile.weightForEnergyG,
+                today,
             )
             if (steps.isNotEmpty()) contentResolver.notifyChange(HealthProvider.URI, null)
+            // Goals reached with these steps: congratulated once – they are marked already –, unless congratulations are turned off.
+            // When: the last of today's minutes these steps were made in, which may be a while ago – the counter
+            // hands over what it held while the watch slept. Whatever goes wrong in the telling is its own matter:
+            // the steps are written (review)
+            if (earned != null && profile.congratulations) {
+                try {
+                    val at = minutes.filter { Recorder.dayOf(it.minute, zone) == today }.maxOf { it.minute } * StepLedger.MINUTE_MS
+                    congratulator.congratulate(Congrats.moments(Congrats.due(earned)), CongratsGoals(earned), at)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Congratulation not told: ${e.javaClass.simpleName}")
+                }
+            }
             return current
         } catch (e: CancellationException) {
             throw e

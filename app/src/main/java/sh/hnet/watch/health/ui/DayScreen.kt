@@ -139,12 +139,8 @@ private fun PicturePage(today: Today, hour: Int) {
     ScreenScaffold(timeText = {}) {
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
             DayDial(
-                stepsText = steps,
-                stepsLabel = stringResource(R.string.unit_steps),
                 progress = if (today.goal > 0) today.steps.toFloat() / today.goal else 0f,
-                energyText = energy,
                 energyProgress = if (today.energyGoal > 0) today.energy.toFloat() / (today.energyGoal * Energy.CAL_PER_KCAL) else 0f,
-                hoursText = hours,
                 segments = today.hoursGoal,
                 hours = today.hours.size,
                 onTheWay = today.onTheWay(hour),
@@ -158,7 +154,10 @@ private fun PicturePage(today: Today, hour: Int) {
                     Format.number(today.hoursGoal, locale),
                 ),
                 modifier = Modifier.size(DIAL),
-            )
+                bloom = today.allReached,
+            ) {
+                DayNumbers(steps, stringResource(R.string.unit_steps), energy, hours)
+            }
         }
     }
 }
@@ -223,6 +222,3 @@ private const val PAGE_MEASURES = 1
 
 /** How long the dots stay once a page rests: as long as Wear's scaffolds keep theirs. */
 private const val DOTS_REST_MS = 2000L
-
-/** The picture's size: the watch's screen (design SPEC §3.1). */
-private val DIAL = 208.dp

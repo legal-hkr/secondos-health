@@ -76,6 +76,8 @@ dependencies {
     implementation(libs.wear.compose.material3)
     implementation(libs.wear.compose.foundation)
     implementation(libs.wear.compose.navigation3)
+    // The shapes Wear's own Material is cut with, in the version it brings along: the app cuts its two scalloped shapes with it
+    implementation(libs.graphics.shapes)
     implementation(libs.navigation3.runtime)
     implementation(libs.navigation3.ui)
 

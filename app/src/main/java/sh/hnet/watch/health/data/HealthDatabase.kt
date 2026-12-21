@@ -40,8 +40,9 @@ data class Minute(
  * steps, their distance in millimetres and the steps goal the day had when it was last written – a goal changed
  * later doesn't change which days reached theirs. The same for the hours on the move: [hours] of them, counted from
  * the day's minutes each time some are written, and [hoursGoal], the goal the day had; and for the active energy:
- * [energy] in calories, the sum of its minutes', and [energyGoal] in kilocalories. Kept for good: the minutes go
- * after a month, the days stay.
+ * [energy] in calories, the sum of its minutes', and [energyGoal] in kilocalories. [congratulated]: what the day was
+ * congratulated for ([Congrats]'s bits) – marked when it is reached, so that each thing is congratulated once. Kept for good: the
+ * minutes go after a month, the days stay.
  */
 @Entity(tableName = "day")
 data class Day(
@@ -55,6 +56,8 @@ data class Day(
     @ColumnInfo(defaultValue = "10") val hoursGoal: Int = 10,
     @ColumnInfo(defaultValue = "0") val energy: Long = 0,
     @ColumnInfo(defaultValue = "0") val energyGoal: Int = 0,
+    // The column keeps the name it got first, when this was called praise: it is on watches already
+    @ColumnInfo(name = "praised", defaultValue = "0") val congratulated: Int = 0,
 )
 
 /** What the step ledger must remember between runs of the app: the last reading accounted for – its count, and its time since the watch started. One row. */
@@ -154,6 +157,21 @@ interface StepDao {
     @Query("UPDATE day SET energyGoal = :goal WHERE day = :day")
     suspend fun setEnergyGoal(day: Long, goal: Int)
 
+    @Query("UPDATE day SET praised = :congratulated WHERE day = :day")
+    suspend fun setCongratulated(day: Long, congratulated: Int)
+
+    /**
+     * A goal of [day] is changed by [change]. A goal that the day's sums reach by that alone – it was set below what
+     * the day has – is marked as congratulated and nobody is told (owner's D129): it wasn't reached by walking, and must
+     * not be congratulated later either.
+     */
+    @Transaction
+    suspend fun changeGoal(day: Long, change: suspend StepDao.(Long) -> Unit) {
+        change(day)
+        val row = day(day) ?: return
+        if (Congrats.due(row) != 0) setCongratulated(day, Congrats.marked(row).congratulated)
+    }
+
     @Query("DELETE FROM minute")
     suspend fun forgetMinutes()
 
@@ -246,9 +264,14 @@ interface StepDao {
      * hours on the move are counted from their minutes there. [weightG]: what the steps carried – a minute's energy
      * is worked out from all its steps together (whether it was one of running is told by how many there were), and
      * its day gets what that changed.
+     *
+     * A goal that a day reaches with these steps is marked as congratulated in the same step: once a day, whatever becomes
+     * of the congratulation itself. What is given back is [today]'s row as it stood before that mark, when it has goals to
+     * be congratulated for ([Congrats.due]), else null – a past day that late steps complete is marked and nobody is told.
      */
     @Transaction
-    suspend fun add(minutes: List<Minute>, days: List<Day>, ledger: Ledger, forgetBefore: Long, zone: ZoneId, weightG: Int) {
+    suspend fun add(minutes: List<Minute>, days: List<Day>, ledger: Ledger, forgetBefore: Long, zone: ZoneId, weightG: Int, today: Long): Day? {
+        var earned: Day? = null
         val energy = HashMap<Long, Long>()
         for (added in minutes) {
             val had = minute(added.minute)
@@ -266,19 +289,20 @@ interface StepDao {
             val of = Recorder.minutesOf(added.day, zone)
             val hours = Recorder.hoursOnTheMove(minutesWith(of.first, of.last + 1, Recorder.MOVE_STEPS), zone).size
             // A day there already keeps its goals: steps that come late don't bring a later day's goals with them (review)
-            put(
-                if (had == null) {
-                    added.copy(hours = hours, energy = more)
-                } else {
-                    had.copy(steps = had.steps + added.steps, distance = had.distance + added.distance, hours = maxOf(had.hours, hours), energy = had.energy + more)
-                },
-            )
+            val row = if (had == null) {
+                added.copy(hours = hours, energy = more)
+            } else {
+                had.copy(steps = had.steps + added.steps, distance = had.distance + added.distance, hours = maxOf(had.hours, hours), energy = had.energy + more)
+            }
+            if (row.day == today && Congrats.due(row) != 0) earned = row
+            put(Congrats.marked(row))
         }
         put(ledger)
         forgetMinutesBefore(forgetBefore)
         // What the phone took of minutes no longer kept has nothing left to be compared with. [forgetBefore] is a
         // quarter's first minute: a quarter goes whole, or it would be the phone's to get again, shrunken (review)
         forgetSentBefore(forgetBefore)
+        return earned
     }
 }
 
@@ -352,14 +376,40 @@ class EnergyOfMinutes(private val weightG: Int, private val goalKcal: Int) : Aut
     }
 }
 
-// 2: what the phone has taken (sent, sync); 3: a day's hours on the move and their goal; 4: active energy
+/**
+ * 4 → 5: every goal a day has reached counts as congratulated – what was reached before there were congratulations isn't news, today's
+ * goals least of all. By the one rule there is ([Congrats.earned]), not by a second one written in SQL.
+ */
+class CongratulatedDays : AutoMigrationSpec {
+    override suspend fun onPostMigrate(connection: SQLiteConnection) {
+        val congratulated = ArrayList<Pair<Long, Int>>()
+        connection.prepare("SELECT day, steps, distance, goal, hours, hoursGoal, energy, energyGoal FROM day").use { rows ->
+            while (rows.step()) {
+                val day = Day(rows.getLong(0), rows.getInt(1), rows.getLong(2), rows.getInt(3), rows.getInt(4), rows.getInt(5), rows.getLong(6), rows.getInt(7))
+                Congrats.earned(day).takeIf { it != 0 }?.let { congratulated += day.day to it }
+            }
+        }
+        connection.prepare("UPDATE day SET praised = ? WHERE day = ?").use { update ->
+            for ((day, goals) in congratulated) {
+                update.bindInt(1, goals)
+                update.bindLong(2, day)
+                update.step()
+                update.reset()
+            }
+        }
+    }
+}
+
+// 2: what the phone has taken (sent, sync); 3: a day's hours on the move and their goal; 4: active energy; 5: the goals
+// a day was congratulated for
 @Database(
     entities = [Minute::class, Day::class, Ledger::class, Sent::class, Sync::class],
-    version = 4,
+    version = 5,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3, spec = HoursOfDays::class),
         AutoMigration(from = 3, to = 4, spec = EnergyOfMinutes::class),
+        AutoMigration(from = 4, to = 5, spec = CongratulatedDays::class),
     ],
 )
 abstract class HealthDatabase : RoomDatabase() {

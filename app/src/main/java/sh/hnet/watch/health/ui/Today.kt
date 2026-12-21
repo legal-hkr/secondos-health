@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import sh.hnet.watch.health.HealthApplication
+import sh.hnet.watch.health.data.Energy
 import sh.hnet.watch.health.data.Recorder
 import sh.hnet.watch.health.data.Span
 import sh.hnet.watch.health.data.Sum
@@ -36,6 +37,10 @@ data class Today(
     val restingKcal: Int,
     val profile: ProfileValues,
 ) {
+    /** All three goals are reached: the day is in bloom (SPEC §3.1). */
+    val allReached: Boolean
+        get() = goal > 0 && steps >= goal && energyGoal > 0 && energy >= energyGoal * Energy.CAL_PER_KCAL && hoursGoal > 0 && hours.size >= hoursGoal
+
     /** How far the hour of the clock [hour] is on its way to being one on the move, 0 to 1 ([Recorder.onTheWay]). */
     fun onTheWay(hour: Int): Float = Recorder.onTheWay(moving, hour)
 }

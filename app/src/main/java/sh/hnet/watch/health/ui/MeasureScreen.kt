@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.colorResource
@@ -22,7 +21,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.pager.VerticalPager
@@ -214,22 +212,12 @@ fun MeasureScreen(shown: Today, spans: Spans, measure: Measure, restingSoFar: Lo
 /**
  * One of a measure's three pictures: its heading and what stands under it, in the middle of what the time leaves of
  * the screen, as wide as a list's rows. A picture too high for the screen – the largest font – is set smaller as a
- * whole until it fits: nothing of it is lost to the screen's edge, and there is nothing to scroll.
+ * whole until it fits ([Fitted]).
  */
 @Composable
 private fun Stop(side: Dp, content: @Composable ColumnScope.() -> Unit) {
-    Layout(
-        content = { Column(verticalArrangement = Arrangement.spacedBy(4.dp), horizontalAlignment = Alignment.CenterHorizontally, content = content) },
-        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(start = side, end = side, top = STOP_TOP, bottom = STOP_BOTTOM),
-    ) { measurables, constraints ->
-        val picture = measurables.single().measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
-        val scale = if (picture.height > constraints.maxHeight) constraints.maxHeight.toFloat() / picture.height else 1f
-        layout(constraints.maxWidth, constraints.maxHeight) {
-            picture.placeWithLayer((constraints.maxWidth - picture.width) / 2, (constraints.maxHeight - picture.height) / 2) {
-                scaleX = scale
-                scaleY = scale
-            }
-        }
+    Fitted(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(start = side, end = side, top = STOP_TOP, bottom = STOP_BOTTOM)) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp), horizontalAlignment = Alignment.CenterHorizontally, content = content)
     }
 }
 

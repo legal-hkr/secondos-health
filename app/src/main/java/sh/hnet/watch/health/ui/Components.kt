@@ -26,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -33,6 +34,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -56,6 +58,7 @@ import androidx.wear.compose.material3.RadioButton
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.ScreenScaffoldDefaults
 import androidx.wear.compose.material3.SurfaceTransformation
+import androidx.wear.compose.material3.SwitchButton
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.TimeText
 import androidx.wear.compose.material3.lazy.TransformationSpec
@@ -181,6 +184,39 @@ fun pageFling(state: PagerState): TargetedFlingBehavior = PagerDefaults.snapFlin
     snapAnimationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
     snapPositionalThreshold = PagerScaffoldDefaults.LowSnapPositionalThreshold,
 )
+
+/**
+ * [content] – one thing – in the middle of the room there is, at its own height; set smaller as a whole when that is
+ * more than the room, which the largest font makes it on a round screen. Nothing of it is lost to the screen's edge,
+ * and there is nothing to scroll. For pictures that stand alone on a screen: a measure's, the moment of congratulation.
+ */
+@Composable
+fun Fitted(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Layout(content, modifier) { measurables, constraints ->
+        val picture = measurables.single().measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+        val height = if (constraints.hasBoundedHeight) constraints.maxHeight else picture.height
+        val scale = if (picture.height > height) height.toFloat() / picture.height else 1f
+        layout(constraints.maxWidth, height) {
+            picture.placeWithLayer((constraints.maxWidth - picture.width) / 2, (height - picture.height) / 2) {
+                scaleX = scale
+                scaleY = scale
+            }
+        }
+    }
+}
+
+/** An on/off row (Settings' `SwitchRow`): `SwitchButton`. */
+@Composable
+fun TransformingLazyColumnItemScope.SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit, spec: TransformationSpec, @DrawableRes icon: Int? = null) {
+    SwitchButton(
+        checked = checked,
+        onCheckedChange = onChange,
+        modifier = Modifier.fillMaxWidth().transformedHeight(this, spec),
+        transformation = SurfaceTransformation(spec),
+        icon = icon?.let { { Icon(painterResource(it), contentDescription = null) } },
+        label = { Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+    )
+}
 
 /** One choice of several: `RadioButton`, with what the choice means or gives as its secondary label. */
 @Composable

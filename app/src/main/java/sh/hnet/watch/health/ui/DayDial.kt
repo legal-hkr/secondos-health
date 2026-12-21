@@ -1,9 +1,11 @@
 package sh.hnet.watch.health.ui
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,6 +17,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -22,6 +26,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
@@ -33,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.wear.compose.material3.CircularProgressIndicator
 import androidx.wear.compose.material3.CircularProgressIndicatorDefaults
 import androidx.wear.compose.material3.Icon
+import androidx.wear.compose.material3.LocalContentColor
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ProgressIndicatorDefaults
 import androidx.wear.compose.material3.SegmentedCircularProgressIndicator
@@ -53,27 +59,27 @@ import kotlin.math.sin
  * Built from Wear's own indicators laid over each other; only the icon at the arc's start is placed here. Their
  * lambdas must read state: the indicators follow what a lambda reads, not the lambda itself (review).
  *
- * @param stepsText The steps, written out; [stepsLabel] under them
  * @param progress The steps as a part of their goal, 0 to 1
- * @param energyText The active energy in kilocalories, written out, without the unit: its icon says what it is
  * @param energyProgress The active energy as a part of its goal, 0 to 1
  * @param segments The hours on the move the day is to have
  * @param hours The hours on the move the day has; more than [segments] leave the ring closed
  * @param onTheWay How far the hour under way is on its way to being one on the move, 0 to 1
+ * @param bloom All three goals are reached (SPEC §3.1): a shape of twelve waves lies behind the middle for the rest
+ *   of the day – grown in where that comes true while the dial is shown
+ * @param middle What stands in the middle: the day's numbers ([DayNumbers]), or what is said when the last goal is
+ *   reached ([DayCelebration])
  */
 @Composable
 fun DayDial(
-    stepsText: String,
-    stepsLabel: String,
     progress: Float,
-    energyText: String,
     energyProgress: Float,
-    hoursText: String,
     segments: Int,
     hours: Int,
     onTheWay: Float,
     description: String,
     modifier: Modifier = Modifier,
+    bloom: Boolean = false,
+    middle: @Composable ColumnScope.() -> Unit,
 ) {
     val energy = colorResource(R.color.health_energy)
     val move = colorResource(R.color.health_move)
@@ -116,19 +122,54 @@ fun DayDial(
         // right one: the energy, from the upper right downward (20° to 160°)
         GoalArc(progress, STEPS_START, STEPS_END, colorResource(R.color.health_steps), colorResource(R.color.health_steps_on), R.drawable.ic_footprint, track)
         GoalArc(energyProgress, ENERGY_START, ENERGY_END, energy, colorResource(R.color.health_energy_on), R.drawable.ic_local_fire_department, track)
-        // The middle: a drawing, as a face's numbers – it keeps its size at every font size (design SPEC §3.2)
-        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 1f)) {
-            Column(Modifier.widthIn(max = MIDDLE), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(stepsText, style = if (stepsText.length > LONG_STEPS) MaterialTheme.typography.numeralExtraSmall else MaterialTheme.typography.numeralSmall, maxLines = 1)
-                Text(stepsLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Small(R.drawable.ic_local_fire_department, energy, energyText)
-                    Small(R.drawable.ic_directions_walk, move, hoursText)
+        // The day in bloom, behind the middle
+        val grown = remember { Animatable(if (bloom) 1f else 0f) }
+        val growing = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+        LaunchedEffect(bloom) { grown.animateTo(if (bloom) 1f else 0f, growing) }
+        Box(
+            Modifier
+                .size(BLOOM)
+                .graphicsLayer {
+                    scaleX = grown.value
+                    scaleY = grown.value
                 }
-            }
+                .background(MaterialTheme.colorScheme.primaryContainer, BLOOM_SHAPE),
+        )
+        // The middle: a drawing, as a face's numbers – it keeps its size at every font size (design SPEC §3.2)
+        CompositionLocalProvider(
+            LocalDensity provides Density(LocalDensity.current.density, fontScale = 1f),
+            LocalContentColor provides if (bloom) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+            LocalBloom provides bloom,
+        ) {
+            Column(Modifier.widthIn(max = MIDDLE), horizontalAlignment = Alignment.CenterHorizontally, content = middle)
         }
     }
+}
+
+/**
+ * The dial's middle on any day: the steps and, under them, the energy and the hours on the move.
+ *
+ * @param stepsText The steps, written out; [stepsLabel] under them
+ * @param energyText The active energy in kilocalories, written out, without the unit: its icon says what it is
+ */
+@Composable
+fun DayNumbers(stepsText: String, stepsLabel: String, energyText: String, hoursText: String) {
+    Text(stepsText, style = if (stepsText.length > LONG_STEPS) MaterialTheme.typography.numeralExtraSmall else MaterialTheme.typography.numeralSmall, maxLines = 1)
+    // On the bloom everything is written in the color that belongs on it
+    Text(stepsLabel, style = MaterialTheme.typography.labelSmall, color = if (LocalBloom.current) LocalContentColor.current else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+    Spacer(Modifier.height(6.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Small(R.drawable.ic_local_fire_department, colorResource(R.color.health_energy), energyText)
+        Small(R.drawable.ic_directions_walk, colorResource(R.color.health_move), hoursText)
+    }
+}
+
+/** The dial's middle at the moment the last of the three goals is reached (SPEC §3.4): [text] inside the day's bloom, two lines at most. */
+@Composable
+fun DayCelebration(text: String) {
+    Icon(painterResource(R.drawable.ic_celebration), contentDescription = null, modifier = Modifier.size(CELEBRATION))
+    Spacer(Modifier.height(4.dp))
+    Text(text, Modifier.widthIn(max = BLOOM_TEXT), style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center, maxLines = 2)
 }
 
 /**
@@ -196,3 +237,15 @@ private val MIDDLE = 140.dp
 
 /** The steps keep their size up to six digits with their separator, then step down. */
 private const val LONG_STEPS = 7
+
+/** Whether the dial's middle stands on the day's bloom. */
+private val LocalBloom = compositionLocalOf { false }
+
+/** The dial's size: the watch's screen (design SPEC §3.1). */
+val DIAL = 208.dp
+
+/** The day's bloom: it fills the inside of the arcs – their inner edge less 8 dp –, and what is said in it keeps to the 110 dp in its middle (SPEC §3.1). */
+private val BLOOM = 140.dp
+private val BLOOM_SHAPE = ScallopShape(12)
+private val BLOOM_TEXT = 110.dp
+private val CELEBRATION = 32.dp

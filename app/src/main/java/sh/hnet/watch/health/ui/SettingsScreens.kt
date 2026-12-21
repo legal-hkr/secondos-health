@@ -31,7 +31,7 @@ import sh.hnet.watch.health.profile.StrideMode
 import java.util.Locale
 
 /**
- * Zdrowie's settings (design SPEC §7.1, board HK12): few, each showing its value as it is; the one destructive
+ * Zdrowie's settings (design SPEC §7.1, board HN12): few, each showing its value as it is; the one destructive
  * action last of the actions, asked first; then the app's name with the one sentence about privacy.
  */
 @Composable
@@ -71,6 +71,10 @@ fun SettingsScreen(app: HealthApplication, store: HealthApplication.Store, sendi
             )
         }
         item { NavRow(stringResource(R.string.title_step_length), spec, onClick = { go(Route.StepLength) }, value = stride, icon = R.drawable.ic_straighten) }
+        // What the watch tells of its own accord (design board HN12). Congratulations for goals can be turned off: the
+        // moment on screen and the notification. The arcs still close and the day still blooms – that is the day's
+        // picture, not a word put in
+        item { SwitchRow(stringResource(R.string.label_goal_congrats), profile.congratulations, { on -> app.scope.launch { store.profile.setCongratulations(on) } }, spec) }
         // What went to the phone, and the way to the switch that lets it (Settings › Telefon › "Dane o zdrowiu")
         item { NavRow(stringResource(R.string.label_phone), spec, onClick = { openPhoneSettings(context) }, value = phone, icon = R.drawable.ic_smartphone) }
         item {

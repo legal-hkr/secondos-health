@@ -78,4 +78,12 @@
         <item quantity="many">%1$s: cel osiągnięty %2$d z %3$d dni</item>
         <item quantity="other">%1$s: cel osiągnięty %2$d z %3$d dnia</item>
     </plurals>
+
+    <!-- Congratulations for a goal reached (design SPEC §3.4, revision 5): what the moment and the notification say, the switch and the notifications' channel -->
+    <string name="congrats_steps">Cel kroków osiągnięty</string>
+    <string name="congrats_energy">Cel energii osiągnięty</string>
+    <string name="congrats_move">Cel ruchu osiągnięty</string>
+    <string name="congrats_all">Wszystkie cele osiągnięte</string>
+    <string name="label_goal_congrats">Gratulacje za cele</string>
+    <string name="channel_congrats">Gratulacje</string>
 </resources>
