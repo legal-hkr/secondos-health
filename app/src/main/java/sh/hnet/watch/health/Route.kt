@@ -7,10 +7,9 @@ enum class Measure { STEPS, DISTANCE, MOVE }
 
 /** Health's screens (design SPEC §3, §7.1): the back stack's keys. */
 sealed interface Route {
-    /** The day's picture and the list of measures. */
+    /** The first screen: the day's picture, the day's measures and the settings, a page each. */
     data object Day : Route
     data class Of(val measure: Measure) : Route
-    data object Settings : Route
     data object Goals : Route
 
     /** [first]: put before the user the first time Health opens, with "Gotowe". */

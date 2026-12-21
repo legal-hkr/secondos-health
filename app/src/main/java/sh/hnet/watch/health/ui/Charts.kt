@@ -29,7 +29,7 @@ class AxisLabel(val at: Float, val text: String)
  * A bar chart (design SPEC §2.2, §3.3: `HourBars`; Wear M3 has no charts): today by the hour, seven days, thirty
  * days. One bar per value, as high as its value against the greatest – or against [goal], where that is greater,
  * drawn as a dashed line in `outline`. A value of nothing leaves nothing: the labels under the chart are its axis.
- * Narrower than the list, as the design draws it: the round screen cuts no corner of it wherever it is scrolled to.
+ * Narrower than the screen, as the design draws it: the round screen cuts no corner of it.
  * To a screen reader the chart is one thing, [description].
  *
  * @param colors The color of each bar
@@ -84,7 +84,7 @@ private fun Axis(labels: List<AxisLabel>) {
 
 private val BARS = 52.dp
 
-/** Beside the chart, within the list's own padding: the chart takes about seven tenths of the screen (board HK03). */
+/** Beside the chart, within its screen's own padding: the chart takes about seven tenths of the screen (board HK03). */
 private val SIDE = 20.dp
 private val MIN_BAR = 2.dp
 private val BAR_CORNER = 4.dp

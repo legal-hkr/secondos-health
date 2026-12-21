@@ -7,6 +7,7 @@ import android.os.Looper
 import android.provider.Settings
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.TargetedFlingBehavior
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -24,7 +25,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -40,6 +40,8 @@ import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumnItemScope
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumnScope
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
+import androidx.wear.compose.foundation.pager.PagerDefaults
+import androidx.wear.compose.foundation.pager.PagerState
 import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.ConfirmationDialog
@@ -49,6 +51,7 @@ import androidx.wear.compose.material3.ListHeader
 import androidx.wear.compose.material3.LocalContentColor
 import androidx.wear.compose.material3.LocalTextStyle
 import androidx.wear.compose.material3.MaterialTheme
+import androidx.wear.compose.material3.PagerScaffoldDefaults
 import androidx.wear.compose.material3.RadioButton
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.ScreenScaffoldDefaults
@@ -166,6 +169,19 @@ fun TransformingLazyColumnItemScope.NavRow(
     )
 }
 
+/**
+ * How a pager of a few pages comes to rest – the first screen's three, a measure's three pictures: one page at a time,
+ * with Wear's spring, and turned already by a slow drag over a tenth of the page (the library's threshold for few
+ * pages and for use on the move: its other one, for many, asks for over a third and lets a slow drag fall back).
+ */
+@Composable
+fun pageFling(state: PagerState): TargetedFlingBehavior = PagerDefaults.snapFlingBehavior(
+    state = state,
+    maxFlingPages = 1,
+    snapAnimationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+    snapPositionalThreshold = PagerScaffoldDefaults.LowSnapPositionalThreshold,
+)
+
 /** One choice of several: `RadioButton`, with what the choice means or gives as its secondary label. */
 @Composable
 fun TransformingLazyColumnItemScope.RadioRow(label: String, selected: Boolean, onSelect: () -> Unit, spec: TransformationSpec, value: String? = null) {
@@ -180,17 +196,8 @@ fun TransformingLazyColumnItemScope.RadioRow(label: String, selected: Boolean, o
 }
 
 /**
- * A list item that isn't one of Wear's own surfaces – a chart, a line of numbers: the list gives it its transformed
- * height, and the whole of it is scaled and faded into that height as the rows are (Settings' `swipeRow`). Given
- * only the height it would lie over its neighbours at the list's top and bottom (review).
- */
-fun Modifier.listItem(scope: TransformingLazyColumnItemScope, spec: TransformationSpec): Modifier = with(scope) {
-    fillMaxWidth().transformedHeight(scope, spec).graphicsLayer { with(spec) { applyContainerTransformation(scrollProgress) } }
-}
-
-/**
  * One line that has to fit where it stands, in [style]: where it doesn't, it is set smaller until it does. For a
- * word that can't break – Wear's `EdgeButton` would break "Ustawienia" in the middle at a large font size –, and for
+ * word that can't break – Wear's `EdgeButton` would break a long one in the middle at a large font size –, and for
  * what a stepper's button says.
  */
 @Composable
