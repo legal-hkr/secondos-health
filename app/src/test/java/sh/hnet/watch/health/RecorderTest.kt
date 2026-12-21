@@ -46,35 +46,39 @@ class RecorderTest {
         assertEquals(23 * 60, Recorder.minutesOf(LocalDate.parse("2026-03-29").toEpochDay(), warsaw).count())
     }
 
-    @Test fun anHourOnTheMoveHasAFewMinutesOfWalking() {
+    @Test fun anHourOnTheMoveHasItsStepsHoweverTheyFall() {
         val nine = minuteAt("2026-12-20", "09:00", warsaw)
         val ten = minuteAt("2026-12-20", "10:00", warsaw)
+        val eleven = minuteAt("2026-12-20", "11:00", warsaw)
         val minutes =
-            // Five minutes of walking at nine: on the move
-            (0 until 5).map { Minute(nine + it * 3, 80, 0) } +
-                // Four at ten, and many with a step or two: not enough
-                (0 until 4).map { Minute(ten + it, 100, 0) } + (10 until 40).map { Minute(ten + it, 29, 0) }
-        assertEquals(setOf(9), Recorder.hoursOnTheMove(minutes, warsaw))
+            // 250 steps at nine, ten at a time over the hour – moving about a home: on the move
+            (0 until 25).map { Minute(nine + it * 2, 10, 0) } +
+                // 249 at ten in three minutes of a walk: one step short
+                listOf(Minute(ten, 100, 0), Minute(ten + 1, 100, 0), Minute(ten + 2, 49, 0)) +
+                // One long walk at eleven
+                (0 until 20).map { Minute(eleven + it, 110, 0) }
+        assertEquals(setOf(9, 11), Recorder.hoursOnTheMove(minutes, warsaw))
         assertEquals(emptySet<Int>(), Recorder.hoursOnTheMove(emptyList(), warsaw))
-        // The hour is the watch's own: the same minutes are eight o'clock in UTC
-        assertEquals(setOf(8), Recorder.hoursOnTheMove(minutes, ZoneId.of("UTC")))
-        // Minute by minute: five at nine, four at ten – the minutes short of thirty steps count for nothing
-        val moving = Recorder.minutesOnTheMove(minutes, warsaw)
-        assertEquals(24, moving.size)
-        assertEquals(5, moving[9])
-        assertEquals(4, moving[10])
-        assertEquals(9, moving.sum())
+        // The hour is the watch's own: the same minutes are eight and ten o'clock in UTC
+        assertEquals(setOf(8, 10), Recorder.hoursOnTheMove(minutes, ZoneId.of("UTC")))
+        // Hour by hour
+        val steps = Recorder.stepsByHour(minutes, warsaw)
+        assertEquals(24, steps.size)
+        assertEquals(250, steps[9])
+        assertEquals(249, steps[10])
+        assertEquals(2200, steps[11])
+        assertEquals(2699, steps.sum())
     }
 
-    @Test fun anHourIsOnItsWayUntilItIsOnTheMove() {
-        val moving = List(24) { if (it == 9) 5 else if (it == 10) 4 else if (it == 11) 1 else if (it == 12) 9 else 0 }
-        // Four minutes of the five it takes; one; none
-        assertEquals(0.8f, Recorder.onTheWay(moving, 10), 0.0001f)
-        assertEquals(0.2f, Recorder.onTheWay(moving, 11), 0.0001f)
-        assertEquals(0f, Recorder.onTheWay(moving, 13), 0f)
-        // An hour that is one on the move already is on its way nowhere, however many minutes it has
-        assertEquals(0f, Recorder.onTheWay(moving, 9), 0f)
-        assertEquals(0f, Recorder.onTheWay(moving, 12), 0f)
+    @Test fun anHourIsOnItsWayWithEveryStepUntilItIsOnTheMove() {
+        val steps = List(24) { if (it == 9) 250 else if (it == 10) 200 else if (it == 11) 1 else if (it == 12) 900 else 0 }
+        // Four fifths of the steps it takes; one step; none
+        assertEquals(0.8f, Recorder.onTheWay(steps, 10), 0.0001f)
+        assertEquals(0.004f, Recorder.onTheWay(steps, 11), 0.0001f)
+        assertEquals(0f, Recorder.onTheWay(steps, 13), 0f)
+        // An hour that is one on the move already is on its way nowhere, however many steps it has
+        assertEquals(0f, Recorder.onTheWay(steps, 9), 0f)
+        assertEquals(0f, Recorder.onTheWay(steps, 12), 0f)
         assertEquals(0f, Recorder.onTheWay(emptyList(), 9), 0f)
     }
 

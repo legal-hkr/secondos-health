@@ -137,10 +137,6 @@ interface StepDao {
     @Query("SELECT * FROM minute WHERE minute >= :from AND minute < :until ORDER BY minute")
     suspend fun minutes(from: Long, until: Long): List<Minute>
 
-    /** Of the minutes from [from] up to, not with, [until], those with [least] steps or more: what a day's hours on the move are counted from. */
-    @Query("SELECT * FROM minute WHERE minute >= :from AND minute < :until AND steps >= :least")
-    suspend fun minutesWith(from: Long, until: Long, least: Int): List<Minute>
-
     /** The days from [from] to [to], both with, in order. */
     @Query("SELECT * FROM day WHERE day >= :from AND day <= :to ORDER BY day")
     suspend fun days(from: Long, to: Long): List<Day>
@@ -287,7 +283,7 @@ interface StepDao {
             // Counted anew from the day's minutes: what makes an hour one on the move is what its minutes hold, not
             // what a batch adds to them. Never fewer than the day had: its first minutes may be gone by now
             val of = Recorder.minutesOf(added.day, zone)
-            val hours = Recorder.hoursOnTheMove(minutesWith(of.first, of.last + 1, Recorder.MOVE_STEPS), zone).size
+            val hours = Recorder.hoursOnTheMove(minutes(of.first, of.last + 1), zone).size
             // A day there already keeps its goals: steps that come late don't bring a later day's goals with them (review)
             val row = if (had == null) {
                 added.copy(hours = hours, energy = more)
@@ -381,35 +377,64 @@ class EnergyOfMinutes(private val weightG: Int, private val goalKcal: Int) : Aut
  * goals least of all. By the one rule there is ([Congrats.earned]), not by a second one written in SQL.
  */
 class CongratulatedDays : AutoMigrationSpec {
+    override suspend fun onPostMigrate(connection: SQLiteConnection) = markCongratulated(connection)
+}
+
+/**
+ * 5 → 6: an hour on the move is one of 250 steps now ([Recorder.MOVE_STEPS]; owner's D131), not one of five minutes
+ * of walking. The days whose minutes are still kept – a month of them – get their hours counted anew, never fewer
+ * than they had; then every goal a day has reached is marked as congratulated once more: a goal reached by this
+ * counting alone isn't news.
+ */
+class HoursBySteps : AutoMigrationSpec {
     override suspend fun onPostMigrate(connection: SQLiteConnection) {
-        val congratulated = ArrayList<Pair<Long, Int>>()
-        connection.prepare("SELECT day, steps, distance, goal, hours, hoursGoal, energy, energyGoal FROM day").use { rows ->
-            while (rows.step()) {
-                val day = Day(rows.getLong(0), rows.getInt(1), rows.getLong(2), rows.getInt(3), rows.getInt(4), rows.getInt(5), rows.getLong(6), rows.getInt(7))
-                Congrats.earned(day).takeIf { it != 0 }?.let { congratulated += day.day to it }
-            }
+        val zone = ZoneId.systemDefault()
+        val minutes = ArrayList<Minute>()
+        connection.prepare("SELECT minute, steps, distance FROM minute ORDER BY minute").use { rows ->
+            while (rows.step()) minutes += Minute(rows.getLong(0), rows.getInt(1), rows.getLong(2))
         }
-        connection.prepare("UPDATE day SET praised = ? WHERE day = ?").use { update ->
-            for ((day, goals) in congratulated) {
-                update.bindInt(1, goals)
+        connection.prepare("UPDATE day SET hours = MAX(hours, ?) WHERE day = ?").use { update ->
+            for ((day, of) in minutes.groupBy { Recorder.dayOf(it.minute, zone) }) {
+                update.bindInt(1, Recorder.hoursOnTheMove(of, zone).size)
                 update.bindLong(2, day)
                 update.step()
                 update.reset()
             }
         }
+        markCongratulated(connection)
+    }
+}
+
+/** Every day is marked as congratulated for what it has earned ([Congrats.earned]), on top of what it was marked for. */
+private fun markCongratulated(connection: SQLiteConnection) {
+    val earned = ArrayList<Pair<Long, Int>>()
+    connection.prepare("SELECT day, steps, distance, goal, hours, hoursGoal, energy, energyGoal FROM day").use { rows ->
+        while (rows.step()) {
+            val day = Day(rows.getLong(0), rows.getInt(1), rows.getLong(2), rows.getInt(3), rows.getInt(4), rows.getInt(5), rows.getLong(6), rows.getInt(7))
+            Congrats.earned(day).takeIf { it != 0 }?.let { earned += day.day to it }
+        }
+    }
+    connection.prepare("UPDATE day SET praised = praised | ? WHERE day = ?").use { update ->
+        for ((day, goals) in earned) {
+            update.bindInt(1, goals)
+            update.bindLong(2, day)
+            update.step()
+            update.reset()
+        }
     }
 }
 
 // 2: what the phone has taken (sent, sync); 3: a day's hours on the move and their goal; 4: active energy; 5: the goals
-// a day was congratulated for
+// a day was congratulated for; 6: nothing new to keep – the hours on the move are counted by another rule
 @Database(
     entities = [Minute::class, Day::class, Ledger::class, Sent::class, Sync::class],
-    version = 5,
+    version = 6,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3, spec = HoursOfDays::class),
         AutoMigration(from = 3, to = 4, spec = EnergyOfMinutes::class),
         AutoMigration(from = 4, to = 5, spec = CongratulatedDays::class),
+        AutoMigration(from = 5, to = 6, spec = HoursBySteps::class),
     ],
 )
 abstract class HealthDatabase : RoomDatabase() {

@@ -69,34 +69,34 @@ object Recorder {
     }
 
     /**
-     * The hours of the day "on the move" (SPEC §3.5; owner's D100): the hours of the clock, 0 to 23 in [zone], that
-     * have at least [MOVE_MINUTES] minutes with [MOVE_STEPS] steps or more each. The watch can't tell standing from
-     * sitting, only walking: a few minutes of it make the hour. The thresholds are the design's, to check on data.
+     * The hours of the day "on the move" (SPEC §3.5; owner's D100 and D131): the hours of the clock, 0 to 23 in
+     * [zone], with at least [MOVE_STEPS] steps, however they fall within the hour. The watch can't tell standing from
+     * sitting, only walking.
+     *
+     * The design's first rule – five minutes of thirty steps or more each – asked for a walk of several minutes
+     * within the hour, which moving about a home never is: after a morning of 380 steps no hour counted and none
+     * was on its way (owner, 21 Dec 2026). 250 steps as Fitbit has it; to be changed if it proves wrong.
      */
-    fun hoursOnTheMove(minutes: List<Minute>, zone: ZoneId): Set<Int> = hoursOnTheMove(minutesOnTheMove(minutes, zone))
+    fun hoursOnTheMove(minutes: List<Minute>, zone: ZoneId): Set<Int> = hoursOnTheMove(stepsByHour(minutes, zone))
 
-    /** The same from the minutes on the move each hour has ([minutesOnTheMove]). */
-    fun hoursOnTheMove(moving: List<Int>): Set<Int> = moving.withIndex().filter { it.value >= MOVE_MINUTES }.mapTo(LinkedHashSet()) { it.index }
+    /** The same from the steps each hour of the clock has ([stepsByHour]). */
+    fun hoursOnTheMove(steps: List<Int>): Set<Int> = steps.withIndex().filter { it.value >= MOVE_STEPS }.mapTo(LinkedHashSet()) { it.index }
 
-    /**
-     * How many minutes on the move – with [MOVE_STEPS] steps or more – each hour of the clock, 0 to 23 in [zone], has
-     * among [minutes]: [MOVE_MINUTES] of them make the hour one on the move, fewer are an hour on its way there.
-     */
-    fun minutesOnTheMove(minutes: List<Minute>, zone: ZoneId): List<Int> {
-        val counts = IntArray(HOURS)
-        for (minute in minutes) if (minute.steps >= MOVE_STEPS) counts[Instant.ofEpochSecond(minute.minute * MINUTE_S).atZone(zone).hour]++
-        return counts.asList()
+    /** The steps each hour of the clock, 0 to 23 in [zone], has among [minutes]. */
+    fun stepsByHour(minutes: List<Minute>, zone: ZoneId): List<Int> {
+        val steps = IntArray(HOURS)
+        for (minute in minutes) steps[Instant.ofEpochSecond(minute.minute * MINUTE_S).atZone(zone).hour] += minute.steps
+        return steps.asList()
     }
 
     /**
-     * How far the hour of the clock [hour] is on its way to being one on the move, 0 to 1: its minutes on the move
-     * ([moving], as [minutesOnTheMove] gives them) out of those it takes. 0 once it is one – nothing is on its way
+     * How far the hour of the clock [hour] is on its way to being one on the move, 0 to 1: its [steps] (as
+     * [stepsByHour] gives them) out of those it takes – every step shows. 0 once it is one: nothing is on its way
      * then until the next hour begins.
      */
-    fun onTheWay(moving: List<Int>, hour: Int): Float = moving.getOrElse(hour) { 0 }.let { if (it >= MOVE_MINUTES) 0f else it.toFloat() / MOVE_MINUTES }
+    fun onTheWay(steps: List<Int>, hour: Int): Float = steps.getOrElse(hour) { 0 }.let { if (it >= MOVE_STEPS) 0f else it.coerceAtLeast(0).toFloat() / MOVE_STEPS }
 
-    const val MOVE_MINUTES = 5
-    const val MOVE_STEPS = 30
+    const val MOVE_STEPS = 250
 
     /** The hours on the move a day is to have, unless another goal is chosen (design SPEC §3.5). */
     const val DEFAULT_GOAL_HOURS = 10
