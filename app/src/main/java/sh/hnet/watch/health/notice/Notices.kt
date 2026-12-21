@@ -12,13 +12,16 @@ import androidx.core.graphics.createBitmap
 import sh.hnet.watch.health.R
 
 /**
- * What Zdrowie's notifications share (design SPEC §3.4, revision 5): the channel, and the picture a notification
+ * What Zdrowie's notifications share (design SPEC §3.4 and §3.4a, revision 5): the channels, and the picture a notification
  * carries – the symbol of what it is about, in its measure's color, which the launcher shows in place of the app's
  * icon.
  */
 object Notices {
     /** "Gratulacje": a goal reached while the screen was off. */
     const val CONGRATULATIONS = "congratulations"
+
+    /** "Przypomnienia o ruchu": the reminder at ten to the hour, and the congratulation on the hour that then counts (SPEC §3.4a). */
+    const val MOVE_REMINDERS = "move_reminders"
 
     /**
      * The channels as they are to be: made again whenever something is posted – their names follow the language.
@@ -27,13 +30,15 @@ object Notices {
      * channel is made with stays: importance and vibration are the user's to change from then on, not the app's.
      */
     fun channels(context: Context, manager: NotificationManager) {
-        manager.createNotificationChannel(
-            NotificationChannel(CONGRATULATIONS, context.getString(R.string.channel_congrats), NotificationManager.IMPORTANCE_DEFAULT).apply {
-                enableVibration(true)
-                vibrationPattern = SHORT
-                setSound(null, null)
-            },
-        )
+        for ((id, name) in listOf(CONGRATULATIONS to R.string.channel_congrats, MOVE_REMINDERS to R.string.channel_move_reminders)) {
+            manager.createNotificationChannel(
+                NotificationChannel(id, context.getString(name), NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    enableVibration(true)
+                    vibrationPattern = SHORT
+                    setSound(null, null)
+                },
+            )
+        }
         // What congratulations were first posted on, silent, while they were called praise (image secondos-99). Asked
         // for first: deleting writes the system's notification settings anew every time, also for a channel long gone
         if (manager.getNotificationChannel(LEGACY) != null) manager.deleteNotificationChannel(LEGACY)

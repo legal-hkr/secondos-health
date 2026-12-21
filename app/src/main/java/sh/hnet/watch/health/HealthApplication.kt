@@ -37,6 +37,8 @@ import sh.hnet.watch.health.data.Ledger
 import sh.hnet.watch.health.data.Congrats
 import sh.hnet.watch.health.data.Recorder
 import sh.hnet.watch.health.data.StepDao
+import sh.hnet.watch.health.move.MoveReminder
+import sh.hnet.watch.health.move.Wrist
 import sh.hnet.watch.health.congrats.CongratsGoals
 import sh.hnet.watch.health.congrats.Congratulator
 import sh.hnet.watch.health.profile.Profile
@@ -71,6 +73,14 @@ class HealthApplication : Application() {
     val congratulator by lazy { Congratulator(this) }
 
     private val power by lazy { getSystemService(PowerManager::class.java) }
+
+    /** Whether the watch is on a wrist: nobody is reminded to move by a watch on a table. */
+    private val wrist by lazy { Wrist(this) }
+
+    /** The move reminder: there once the storage is open. */
+    @Volatile
+    var moveReminder: MoveReminder? = null
+        private set
 
     /** The user's storage: there once the watch has been unlocked since its start; null before. */
     val stores: StateFlow<Store?> = opened.asStateFlow()
@@ -182,6 +192,9 @@ class HealthApplication : Application() {
             }
             // Congratulations turned off: the card of a goal reached before goes with it
             scope.launch { opened.profile.values.map { it.congratulations }.distinctUntilChanged().collect { on -> if (!on) congratulator.withdraw() } }
+            // The reminder at ten to the hour, from now on
+            wrist.start()
+            moveReminder = MoveReminder(this@HealthApplication, opened, wrist).also { it.start() }
             record(opened)
         }
     }
@@ -298,8 +311,9 @@ class HealthApplication : Application() {
                     if (forgotten) {
                         forgottenAt = asked.at
                         contentResolver.notifyChange(HealthProvider.URI, null)
-                        // What the card on the list says is of a day that is no longer there
+                        // What the cards on the list say is of a day that is no longer there
                         congratulator.withdraw()
+                        moveReminder?.forget()
                     }
                     asked.done.complete(forgotten)
                 }
@@ -347,14 +361,21 @@ class HealthApplication : Application() {
             // When: the last of today's minutes these steps were made in, which may be a while ago – the counter
             // hands over what it held while the watch slept. Whatever goes wrong in the telling is its own matter:
             // the steps are written (review)
+            var goalTold = false
             if (earned != null && profile.congratulations) {
                 try {
                     val at = minutes.filter { Recorder.dayOf(it.minute, zone) == today }.maxOf { it.minute } * StepLedger.MINUTE_MS
-                    congratulator.congratulate(Congrats.moments(Congrats.due(earned)), CongratsGoals(earned), at)
+                    val moments = Congrats.moments(Congrats.due(earned))
+                    val told = congratulator.congratulate(moments, CongratsGoals(earned), at)
+                    // The day's goal of hours – alone, or as the last of the three – is what a reminded hour's own
+                    // congratulation gives way to
+                    goalTold = told && (Congrats.Moment.MOVE in moments || Congrats.Moment.ALL in moments)
                 } catch (e: Exception) {
                     Log.w(TAG, "Congratulation not told: ${e.javaClass.simpleName}")
                 }
             }
+            // An hour reminded of may count now
+            if (steps.isNotEmpty()) moveReminder?.onWritten(goalTold)
             return current
         } catch (e: CancellationException) {
             throw e

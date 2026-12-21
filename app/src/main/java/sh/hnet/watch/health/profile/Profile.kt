@@ -79,7 +79,10 @@ object Sex {
 /** The switch of the automatic step calibration (owner's D97: on by default; it works only while Location is on). */
 const val AUTO_CALIBRATION_KEY = "health_auto_calibration"
 
-/** Whether a goal reached is congratulated – the moment on screen and the quiet notification (owner, 21 Dec 2026: it can be turned off). On unless turned off. For good, as the other keys. */
+/** Whether the move reminder comes at ten to an hour that doesn't count yet, and with it the congratulation on the hour that then does (design SPEC §3.4a). On unless turned off. */
+const val MOVE_REMINDER_KEY = "health_move_reminder"
+
+/** Whether a goal reached is congratulated – the moment on screen and the notification (owner, 21 Dec 2026: it can be turned off). On unless turned off. For good, as the other keys. */
 const val CONGRATULATIONS_KEY = "health_congratulations"
 
 /** Where the step length in use comes from (SPEC §3.5: "Ze wzrostu", "Z GPS: 12 gru", "Wpisana"). */
@@ -100,6 +103,8 @@ data class ProfileValues(
     val autoCalibration: Boolean,
     /** Whether a goal reached is congratulated. */
     val congratulations: Boolean,
+    /** Whether the move reminder comes, and the hour's congratulation after it. */
+    val moveReminder: Boolean,
     /**
      * The step length measured with GPS, in millimetres – the median of the last few measurements –, and the day of
      * the last of them (days since 1970, the watch's zone); 0 before any.
@@ -185,6 +190,7 @@ class Profile(private val context: Context) {
             sex = prefs[SEX]?.takeIf { it in Sex.CHOICES }.orEmpty(),
             autoCalibration = prefs[AUTO_CALIBRATION] ?: true,
             congratulations = prefs[CONGRATULATIONS] ?: true,
+            moveReminder = prefs[MOVE_REMINDER] ?: true,
             measuredStrideMm = prefs[MEASURED_STRIDE] ?: 0,
             measuredStrideDay = prefs[MEASURED_STRIDE_DAY] ?: 0,
             measurements = measurements(prefs[MEASURED_STRIDES]).size,
@@ -257,6 +263,11 @@ class Profile(private val context: Context) {
         context.profileStore.edit { it[CONGRATULATIONS] = on }
     }
 
+    /** The move reminder and its hour's congratulation, on or off. */
+    suspend fun setMoveReminder(on: Boolean) {
+        context.profileStore.edit { it[MOVE_REMINDER] = on }
+    }
+
     /** The profile's first showing is over: it isn't put before the user again. */
     suspend fun setAsked() {
         context.profileStore.edit { it[ASKED] = true }
@@ -267,6 +278,7 @@ class Profile(private val context: Context) {
         val SEX = stringPreferencesKey(Sex.KEY)
         val AUTO_CALIBRATION = booleanPreferencesKey(AUTO_CALIBRATION_KEY)
         val CONGRATULATIONS = booleanPreferencesKey(CONGRATULATIONS_KEY)
+        val MOVE_REMINDER = booleanPreferencesKey(MOVE_REMINDER_KEY)
         val MEASURED_STRIDE = intPreferencesKey("measured_stride_mm")
         val MEASURED_STRIDE_DAY = longPreferencesKey("measured_stride_day")
 

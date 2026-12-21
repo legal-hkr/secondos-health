@@ -207,13 +207,14 @@ fun Fitted(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
 
 /** An on/off row (Settings' `SwitchRow`): `SwitchButton`. */
 @Composable
-fun TransformingLazyColumnItemScope.SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit, spec: TransformationSpec, @DrawableRes icon: Int? = null) {
+fun TransformingLazyColumnItemScope.SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit, spec: TransformationSpec, value: String? = null) {
     SwitchButton(
         checked = checked,
         onCheckedChange = onChange,
         modifier = Modifier.fillMaxWidth().transformedHeight(this, spec),
         transformation = SurfaceTransformation(spec),
-        icon = icon?.let { { Icon(painterResource(it), contentDescription = null) } },
+        // What the switch does, where its name doesn't say it all: as many lines as it takes (design board HN12)
+        secondaryLabel = value?.let { { Text(it, maxLines = 3, overflow = TextOverflow.Ellipsis) } },
         label = { Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis) },
     )
 }

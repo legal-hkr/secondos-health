@@ -71,9 +71,19 @@ fun SettingsScreen(app: HealthApplication, store: HealthApplication.Store, sendi
             )
         }
         item { NavRow(stringResource(R.string.title_step_length), spec, onClick = { go(Route.StepLength) }, value = stride, icon = R.drawable.ic_straighten) }
-        // What the watch tells of its own accord (design board HN12). Congratulations for goals can be turned off: the
-        // moment on screen and the notification. The arcs still close and the day still blooms – that is the day's
-        // picture, not a word put in
+        // What the watch tells of its own accord (design board HN12): the reminder at ten to an hour that doesn't
+        // count yet, with the congratulation on the hour that then does; and the congratulations for goals, the
+        // moment on screen and the notification. Turned off, the arcs still close and the day still blooms – that is
+        // the day's picture, not a word put in
+        item {
+            SwitchRow(
+                stringResource(R.string.label_move_reminder),
+                profile.moveReminder,
+                { on -> app.scope.launch { store.profile.setMoveReminder(on) } },
+                spec,
+                value = stringResource(R.string.desc_move_reminder),
+            )
+        }
         item { SwitchRow(stringResource(R.string.label_goal_congrats), profile.congratulations, { on -> app.scope.launch { store.profile.setCongratulations(on) } }, spec) }
         // What went to the phone, and the way to the switch that lets it (Settings › Telefon › "Dane o zdrowiu")
         item { NavRow(stringResource(R.string.label_phone), spec, onClick = { openPhoneSettings(context) }, value = phone, icon = R.drawable.ic_smartphone) }

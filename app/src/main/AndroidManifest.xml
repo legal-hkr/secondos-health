@@ -22,6 +22,9 @@
     <!-- The notification of a goal reached while the screen was off (design SPEC §3.4). A permission only from
          Android 13 on; the watch's Android 11 knows none for it. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- The move reminder comes at ten to the hour by the clock, also while the system idles (design SPEC §3.4a). A
+         permission only from Android 12 on; the watch's Android 11 knows none for it. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
 
     <!-- The profile and the goals, which the phone sets too: read and changed by the bridge (sh.hnet.watch.bridge)
          through OptionsProvider, the contract Settings and the launcher speak. Signature: the SecondOS apps only. -->
@@ -74,6 +77,13 @@
             android:launchMode="singleInstance"
             android:noHistory="true"
             android:taskAffinity="" />
+
+        <!-- The move reminder's alarm, at ten to every hour (design SPEC §3.4a). It does nothing before the watch
+             was unlocked: what it decides by lies in the user's storage. -->
+        <receiver
+            android:name=".move.MoveReminderReceiver"
+            android:directBootAware="false"
+            android:exported="false" />
 
         <provider
             android:name=".provider.OptionsProvider"

@@ -86,4 +86,13 @@
     <string name="congrats_all">All goals reached</string>
     <string name="label_goal_congrats">Goal congratulations</string>
     <string name="channel_congrats">Congratulations</string>
+
+    <!-- The move reminder and the hour's congratulation (design SPEC §3.4a, revision 5): the notification, the switch, the channel -->
+    <string name="notif_move_nudge_title">Time to move</string>
+    <string name="notif_move_nudge_text">A bit of movement counts this hour.</string>
+    <string name="notif_hour_counted_title">Hour counted</string>
+    <string name="notif_hour_counted_text">On the move: %1$d of %2$d h</string>
+    <string name="label_move_reminder">Move reminder</string>
+    <string name="desc_move_reminder">10 min before an hour ends without movement</string>
+    <string name="channel_move_reminders">Move reminders</string>
 </resources>

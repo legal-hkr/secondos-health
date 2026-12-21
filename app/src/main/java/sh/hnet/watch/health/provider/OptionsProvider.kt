@@ -10,6 +10,7 @@ import kotlinx.coroutines.runBlocking
 import sh.hnet.watch.health.HealthApplication
 import sh.hnet.watch.health.profile.AUTO_CALIBRATION_KEY
 import sh.hnet.watch.health.profile.CONGRATULATIONS_KEY
+import sh.hnet.watch.health.profile.MOVE_REMINDER_KEY
 import sh.hnet.watch.health.profile.ProfileNumber
 import sh.hnet.watch.health.profile.Sex
 
@@ -19,8 +20,8 @@ import sh.hnet.watch.health.profile.Sex
  * the phone and the watch's backup by their keys, with nothing written for them in the bridge. `call` only, no rows:
  *
  * - [METHOD_GET]: every option, a [Bundle] each in [EXTRA_OPTIONS] with its [KEY] and its value – a [NUMBER] (0: not
- *   said), the [STRING] of the biological sex with the [STRINGS] it may be, the [BOOL] of the automatic calibration
- *   and of the congratulations;
+ *   said), the [STRING] of the biological sex with the [STRINGS] it may be, the [BOOL] of the automatic calibration,
+ *   of the congratulations and of the move reminder;
  * - [METHOD_SET]: the option named by the argument takes the value in the extras, if it is one it takes;
  * - [METHOD_WATCH]: what tells that an option changed – [URI], which the bridge follows anyway.
  *
@@ -61,6 +62,10 @@ class OptionsProvider : ContentProvider() {
                     putString(KEY, CONGRATULATIONS_KEY)
                     putBoolean(BOOL, values.congratulations)
                 }
+                options += Bundle().apply {
+                    putString(KEY, MOVE_REMINDER_KEY)
+                    putBoolean(BOOL, values.moveReminder)
+                }
                 Bundle().apply { putParcelableArrayList(EXTRA_OPTIONS, options) }
             }
             METHOD_SET -> {
@@ -76,6 +81,12 @@ class OptionsProvider : ContentProvider() {
                         }
                         CONGRATULATIONS_KEY -> if (extras.containsKey(BOOL)) {
                             profile.setCongratulations(extras.getBoolean(BOOL))
+                            true
+                        } else {
+                            false
+                        }
+                        MOVE_REMINDER_KEY -> if (extras.containsKey(BOOL)) {
+                            profile.setMoveReminder(extras.getBoolean(BOOL))
                             true
                         } else {
                             false
