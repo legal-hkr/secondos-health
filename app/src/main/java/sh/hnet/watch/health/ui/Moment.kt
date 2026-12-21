@@ -22,6 +22,10 @@ data class Moment(val minute: Long, val zone: ZoneId) {
     /** The day it is: days since 1970, in the zone. */
     val day: Long get() = Recorder.dayOf(minute, zone)
 
+    /** How many minutes of the day are gone, and how many the day has – 23 or 25 hours of them where the clocks are set that day. */
+    val minuteOfDay: Int get() = (minute - Recorder.minutesOf(day, zone).first).toInt()
+    val minutesInDay: Int get() = Recorder.minutesOf(day, zone).count()
+
     /** The hour of the clock it is, 0 to 23. */
     val hour: Int get() = Instant.ofEpochSecond(minute * 60).atZone(zone).hour
 

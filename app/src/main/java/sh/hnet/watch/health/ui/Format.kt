@@ -7,6 +7,7 @@ import android.icu.util.Measure
 import android.icu.util.MeasureUnit
 import android.icu.util.ULocale
 import android.text.format.DateFormat
+import sh.hnet.watch.health.data.Energy
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
@@ -59,6 +60,9 @@ object Format {
 
     /** The letter of [day]'s day of the week ("P", "M"), as the family's calendars write it where there is no room for more: seven of them stand under seven bars. */
     fun weekday(day: Long, locale: Locale): String = LocalDate.ofEpochDay(day).dayOfWeek.getDisplayName(TextStyle.NARROW_STANDALONE, locale)
+
+    /** An energy of [calories] in whole kilocalories with its [unit], the two never parted: "210 kcal". */
+    fun kcal(calories: Long, locale: Locale, unit: String): String = number(Energy.kcal(calories), locale) + NO_BREAK + unit
 
     /**
      * [text] with nothing to break it at: a value and its unit, or a count and what it counts, stay on one line where

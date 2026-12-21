@@ -19,6 +19,7 @@ import androidx.wear.compose.material3.AppScaffold
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.navigation3.rememberSwipeDismissableSceneStrategy
 import kotlinx.coroutines.launch
+import sh.hnet.watch.health.data.Energy
 import sh.hnet.watch.health.profile.ProfileNumber
 import sh.hnet.watch.health.ui.BiologicalSexScreen
 import sh.hnet.watch.health.ui.BirthYearScreen
@@ -98,7 +99,11 @@ fun HealthNav(backStack: SnapshotStateList<Route>, app: HealthApplication, onFin
                         onFinish = onFinish,
                     )
                 }
-                entry<Route.Of> { route -> MeasureScreen(today, spans, route.measure) }
+                entry<Route.Of> { route ->
+                    // Only the energy's screen follows the minute: its total grows with the day
+                    val resting = if (route.measure == Measure.ENERGY) Energy.restingSoFar(today.restingKcal, moment.minuteOfDay, moment.minutesInDay) else 0
+                    MeasureScreen(today, spans, route.measure, resting)
+                }
                 entry<Route.Goals> { GoalsScreen(store, ::go) }
                 entry<Route.Profile> { route -> ProfileScreen(store, ::go, onDone = if (route.first) ({ leave(route) }) else null) }
                 entry<Route.Number> { route -> NumberScreen(app, store, route.number, onDone = { leave(route) }) }

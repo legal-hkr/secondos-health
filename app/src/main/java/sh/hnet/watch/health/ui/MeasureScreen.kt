@@ -35,8 +35,10 @@ import androidx.wear.compose.material3.VerticalPagerScaffold
 import sh.hnet.watch.health.Measure
 import sh.hnet.watch.health.R
 import sh.hnet.watch.health.data.Day
+import sh.hnet.watch.health.data.Energy
 import sh.hnet.watch.health.data.Recorder
 import sh.hnet.watch.health.data.Span
+import sh.hnet.watch.health.data.burned
 import sh.hnet.watch.health.data.moved
 import sh.hnet.watch.health.data.reached
 import sh.hnet.watch.health.profile.ProfileNumber
@@ -46,9 +48,10 @@ import sh.hnet.watch.health.profile.StrideSource
  * A measure's screen (design SPEC §3.3, board HN03): today's value – with its goal, where it has one – and today by
  * the hour – for the hours on the move, which of the day's hours they were –, then seven days, then thirty: three
  * pictures, one to a screen. The screen takes no accent of its own (SPEC §1.4): the measure's color is in the bars.
+ * [restingSoFar]: what the body has used at rest since the day began, in calories – for the energy's total.
  */
 @Composable
-fun MeasureScreen(shown: Today, spans: Spans, measure: Measure) {
+fun MeasureScreen(shown: Today, spans: Spans, measure: Measure, restingSoFar: Long = 0) {
     val locale = LocalConfiguration.current.locales[0]
     val week = spans.week
     val month = spans.month
@@ -56,6 +59,7 @@ fun MeasureScreen(shown: Today, spans: Spans, measure: Measure) {
         when (measure) {
             Measure.STEPS -> R.color.health_steps
             Measure.DISTANCE -> R.color.health_distance
+            Measure.ENERGY -> R.color.health_energy
             Measure.MOVE -> R.color.health_move
         },
     )
@@ -65,36 +69,53 @@ fun MeasureScreen(shown: Today, spans: Spans, measure: Measure) {
     val goal = when (measure) {
         Measure.STEPS -> shown.goal.toFloat()
         Measure.DISTANCE -> null
+        // The charts are in calories, as the days keep the energy
+        Measure.ENERGY -> shown.energyGoal.toFloat() * Energy.CAL_PER_KCAL
         Measure.MOVE -> shown.hoursGoal.toFloat()
     }
     fun value(day: Day): Float = when (measure) {
         Measure.STEPS -> day.steps.toFloat()
         Measure.DISTANCE -> day.distance.toFloat()
+        Measure.ENERGY -> day.energy.toFloat()
         Measure.MOVE -> day.hours.toFloat()
     }
     // Whether the day met the goal it had; a measure without a goal has no such days
     fun met(day: Day): Boolean = when (measure) {
         Measure.STEPS -> day.reached
         Measure.DISTANCE -> true
+        Measure.ENERGY -> day.burned
         Measure.MOVE -> day.moved
     }
-    fun met(span: Span): Int = if (measure == Measure.MOVE) span.moved else span.reached
+    fun met(span: Span): Int = when (measure) {
+        Measure.ENERGY -> span.burned
+        Measure.MOVE -> span.moved
+        else -> span.reached
+    }
     // A measure with a goal tells the days that met theirs from the others; one without has no others
     fun barColor(day: Day) = if (met(day)) color else plain
+    val kcal = stringResource(R.string.unit_kcal)
     val weekTitle = stringResource(R.string.title_7_days)
     val monthTitle = stringResource(R.string.title_30_days)
     val hourLabels = HOUR_MARKS.map { AxisLabel(it / HOUR_MARKS.last().toFloat(), Format.number(it, locale)) }
     val average = when (measure) {
         Measure.STEPS -> Format.number(month.averageSteps, locale)
         Measure.DISTANCE -> Format.distance(month.averageDistance, locale)
+        Measure.ENERGY -> Format.kcal(month.averageEnergy, locale, kcal)
         Measure.MOVE -> pluralStringResource(R.plurals.unit_hours, month.averageHours, month.averageHours)
     }
     val title = when (measure) {
         Measure.STEPS -> R.string.label_steps
         Measure.DISTANCE -> R.string.label_distance
+        Measure.ENERGY -> R.string.label_energy
         Measure.MOVE -> R.string.label_on_the_move
     }
-    val approximate = measure == Measure.DISTANCE && shown.profile.strideSource == StrideSource.HEIGHT && shown.profile[ProfileNumber.HEIGHT_CM] == 0
+    // The way is worked out from a step length nobody measured or typed, and from a height nobody gave (SPEC §3.2);
+    // the energy from a weight, an age or a sex nobody gave
+    val approximate = when (measure) {
+        Measure.DISTANCE -> shown.profile.strideSource == StrideSource.HEIGHT && shown.profile[ProfileNumber.HEIGHT_CM] == 0
+        Measure.ENERGY -> !shown.profile.complete
+        else -> false
+    }
     val side = listPadding().calculateStartPadding(LocalLayoutDirection.current)
     val stops = rememberPagerState(pageCount = { STOPS })
     // Three pictures, each whole on the screen, turned with the crown or a swipe – today, seven days, thirty (owner,
@@ -117,6 +138,10 @@ fun MeasureScreen(shown: Today, spans: Spans, measure: Measure) {
                                         val (number, unit) = Format.distanceParts(shown.distance, locale)
                                         Parts(number, unit)
                                     }
+                                    Measure.ENERGY -> {
+                                        Parts(Format.number(Energy.kcal(shown.energy), locale), kcal)
+                                        Note(stringResource(R.string.label_goal, Format.number(shown.energyGoal, locale)))
+                                    }
                                     Measure.MOVE -> {
                                         Parts(Format.number(shown.hours.size, locale), stringResource(R.string.unit_hours_short))
                                         Note(stringResource(R.string.label_goal, Format.number(shown.hoursGoal, locale)))
@@ -136,12 +161,20 @@ fun MeasureScreen(shown: Today, spans: Spans, measure: Measure) {
                                     )
                                 } else {
                                     HourBars(
-                                        values = shown.byHour.map { if (measure == Measure.STEPS) it.steps.toFloat() else it.distance.toFloat() },
+                                        values = shown.byHour.map {
+                                            when (measure) {
+                                                Measure.STEPS -> it.steps.toFloat()
+                                                Measure.ENERGY -> it.energy.toFloat()
+                                                else -> it.distance.toFloat()
+                                            }
+                                        },
                                         colors = { color },
                                         labels = hourLabels,
                                         description = stringResource(R.string.label_today),
                                     )
                                 }
+                                // With what the body has used at rest since the day began (SPEC §3.2: the total shows here only)
+                                if (measure == Measure.ENERGY) Line(stringResource(R.string.label_total_energy, Format.number(Energy.kcal(shown.energy + restingSoFar), locale)))
                             }
                             STOP_WEEK -> {
                                 Heading(weekTitle)
@@ -168,7 +201,6 @@ fun MeasureScreen(shown: Today, spans: Spans, measure: Measure) {
                                     fill = 0.5f,
                                 )
                                 if (goal != null && month.counted > 0) Line(pluralStringResource(R.plurals.label_goal_reached_days, month.counted, met(month), month.counted))
-                                // The way is worked out from a step length nobody measured or typed, and from a height nobody gave (SPEC §3.2)
                                 if (approximate) Line(stringResource(R.string.label_approximate))
                             }
                         }

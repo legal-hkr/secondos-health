@@ -24,6 +24,7 @@ import kotlinx.coroutines.launch
 import sh.hnet.watch.health.HealthApplication
 import sh.hnet.watch.health.R
 import sh.hnet.watch.health.Route
+import sh.hnet.watch.health.data.Energy
 import sh.hnet.watch.health.profile.ProfileNumber
 import sh.hnet.watch.health.profile.ProfileValues
 import sh.hnet.watch.health.profile.StrideMode
@@ -45,10 +46,14 @@ fun SettingsScreen(app: HealthApplication, store: HealthApplication.Store, sendi
     val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
     val goal = profile[ProfileNumber.GOAL_STEPS]
     val hours = profile[ProfileNumber.GOAL_HOURS]
-    // "8 000 kroków, 10 godz." (SPEC §7.1)
+    // "8 000 kroków, 450 kcal, 10 godz." (SPEC §7.1)
     val goals = stringResource(
         R.string.value_join,
-        Format.together(pluralStringResource(R.plurals.count_steps, goal, Format.number(goal, locale))),
+        stringResource(
+            R.string.value_join,
+            Format.together(pluralStringResource(R.plurals.count_steps, goal, Format.number(goal, locale))),
+            Format.kcal(profile.energyGoalKcal * Energy.CAL_PER_KCAL, locale, stringResource(R.string.unit_kcal)),
+        ),
         Format.together(pluralStringResource(R.plurals.unit_hours, hours, hours)),
     )
     val stride = strideSummary(profile, locale)

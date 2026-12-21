@@ -11,15 +11,29 @@ val Day.reached: Boolean get() = goal > 0 && steps >= goal
 /** Whether the day had as many hours on the move as its goal asked. */
 val Day.moved: Boolean get() = hoursGoal > 0 && hours >= hoursGoal
 
-/** The steps of an hour and the way they made, in millimetres. */
-data class Sum(val steps: Int, val distance: Long)
+/** Whether the day's active energy reached the goal it had. */
+val Day.burned: Boolean get() = energyGoal > 0 && energy >= energyGoal * Energy.CAL_PER_KCAL
+
+/** The steps of an hour, the way they made, in millimetres, and the active energy they took, in calories. */
+data class Sum(val steps: Int, val distance: Long, val energy: Long = 0)
 
 /**
  * A run of days for a chart: [days], oldest first, the empty ones included; [counted] of them – the latest – are
- * days the watch was counting on, [reached] of those met their steps goal and [moved] their goal of hours on the
- * move; the averages are theirs ([averageHours] to the nearest hour).
+ * days the watch was counting on, [reached] of those met their steps goal, [moved] their goal of hours on the move
+ * and [burned] their energy goal; the averages are theirs ([averageHours] to the nearest hour, [averageEnergy] in
+ * calories).
  */
-data class Span(val days: List<Day>, val counted: Int, val reached: Int, val moved: Int, val averageSteps: Int, val averageDistance: Long, val averageHours: Int)
+data class Span(
+    val days: List<Day>,
+    val counted: Int,
+    val reached: Int,
+    val moved: Int,
+    val burned: Int,
+    val averageSteps: Int,
+    val averageDistance: Long,
+    val averageHours: Int,
+    val averageEnergy: Long,
+)
 
 /**
  * Steps on their way into the database (LOGIKA §4–§5): each minute gets its distance from the step length of the
@@ -38,14 +52,14 @@ object Recorder {
     fun minutes(steps: List<MinuteSteps>, strideMm: Int): List<Minute> = steps.map { Minute(it.minute, it.steps, it.steps.toLong() * strideMm) }
 
     /**
-     * What [minutes] add to their days in [zone], days in order, each with the goals of now: [goal] steps and
-     * [hoursGoal] hours on the move. The hours themselves aren't added up: they are counted from all of a day's
-     * minutes where the day is written.
+     * What [minutes] add to their days in [zone], days in order, each with the goals of now: [goal] steps,
+     * [hoursGoal] hours on the move and [energyGoal] kilocalories. The hours and the energy aren't added up here:
+     * they are worked out from all of a day's or a minute's steps where the day is written.
      */
-    fun days(minutes: List<Minute>, zone: ZoneId, goal: Int, hoursGoal: Int): List<Day> = minutes
+    fun days(minutes: List<Minute>, zone: ZoneId, goal: Int, hoursGoal: Int, energyGoal: Int): List<Day> = minutes
         .groupBy { dayOf(it.minute, zone) }
         .toSortedMap()
-        .map { (day, of) -> Day(day, of.sumOf { it.steps }, of.sumOf { it.distance }, goal, hoursGoal = hoursGoal) }
+        .map { (day, of) -> Day(day, of.sumOf { it.steps }, of.sumOf { it.distance }, goal, hoursGoal = hoursGoal, energyGoal = energyGoal) }
 
     /** The first minute of [day] in [zone], and the first of the day after: a day there may have 23 or 25 hours. */
     fun minutesOf(day: Long, zone: ZoneId): LongRange {
@@ -93,12 +107,14 @@ object Recorder {
     fun byHour(minutes: List<Minute>, zone: ZoneId): List<Sum> {
         val steps = IntArray(HOURS)
         val distance = LongArray(HOURS)
+        val energy = LongArray(HOURS)
         for (minute in minutes) {
             val hour = Instant.ofEpochSecond(minute.minute * MINUTE_S).atZone(zone).hour
             steps[hour] += minute.steps
             distance[hour] += minute.distance
+            energy[hour] += minute.energy
         }
-        return List(HOURS) { Sum(steps[it], distance[it]) }
+        return List(HOURS) { Sum(steps[it], distance[it], energy[it]) }
     }
 
     /**
@@ -119,9 +135,11 @@ object Recorder {
             counted = counted,
             reached = of.count { it.reached },
             moved = of.count { it.moved },
+            burned = of.count { it.burned },
             averageSteps = if (counted > 0) (of.sumOf { it.steps.toLong() } / counted).toInt() else 0,
             averageDistance = if (counted > 0) of.sumOf { it.distance } / counted else 0,
             averageHours = if (counted > 0) (of.sumOf { it.hours } + counted / 2) / counted else 0,
+            averageEnergy = if (counted > 0) of.sumOf { it.energy } / counted else 0,
         )
     }
 
@@ -138,7 +156,10 @@ object Recorder {
      */
     fun pending(quarters: List<Quarter>, sent: List<Sent>, limit: Int): List<Quarter> {
         val taken = sent.associateBy { it.quarter }
-        return quarters.asSequence().filter { quarter -> taken[quarter.quarter].let { it == null || it.steps != quarter.steps || it.distance != quarter.distance } }.take(limit).toList()
+        return quarters.asSequence()
+            .filter { quarter -> taken[quarter.quarter].let { it == null || it.steps != quarter.steps || it.distance != quarter.distance || it.energy != quarter.energy } }
+            .take(limit)
+            .toList()
     }
 
     /**

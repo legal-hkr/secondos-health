@@ -21,6 +21,7 @@
     <string name="label_calibrating">Kalibracja…</string>
     <string name="label_deleted">Usunięto</string>
     <string name="label_distance">Dystans</string>
+    <string name="label_energy">Energia</string>
     <string name="label_goal">Cel: %s</string>
     <string name="label_height">Wzrost</string>
     <string name="label_location_off">Lokalizacja wyłączona</string>
@@ -31,6 +32,7 @@
     <string name="label_profile_incomplete">Profil – niepełny</string>
     <string name="label_steps">Kroki</string>
     <string name="label_today">Dzisiaj</string>
+    <string name="label_total_energy">Łącznie: %s kcal</string>
     <string name="label_weight">Waga</string>
     <string name="msg_delete_all">Tej operacji nie można cofnąć. Telefon zachowa dane, które już ma.</string>
     <string name="msg_privacy">Dane o zdrowiu zostają na zegarku i w telefonie.</string>
@@ -54,20 +56,14 @@
     <string name="value_not_set">Nie podano</string>
     <string name="value_with_goal">%1$s, cel: %2$s</string>
 
-    <!-- Not in the handoff, to be reviewed: the three step lengths to choose from and the hint of the measured one (the owner's own names, 20 Dec 2026); the hours on the dial in their shortest form ("4 h": the dial has no room for "godz." beside a distance with its unit); the word under the dial's steps; the last day under the 30 days' chart; the dial read out before the energy's stage (the handoff's sentence names the energy and the hours' goal); and the step length's other sources after a comma, as "z GPS" has it ("71 cm, ze wzrostu"). -->
+    <!-- Not in the handoff, to be reviewed: the three step lengths to choose from and the hint of the measured one (the owner's own names, 20 Dec 2026); the word under the dial's steps; the last day under the 30 days' chart. The dial is read out as the handoff has it (cd_day_dial) -->
     <string name="hint_stride_gps">Z pomiarów GPS</string>
     <string name="option_stride_automatic">Automatyczna</string>
     <string name="option_stride_estimated">Szacowana</string>
     <string name="option_stride_own">Własna</string>
-    <plurals name="unit_hours_dial">
-        <item quantity="one">%d h</item>
-        <item quantity="few">%d h</item>
-        <item quantity="many">%d h</item>
-        <item quantity="other">%d h</item>
-    </plurals>
     <string name="unit_steps">kroki</string>
     <string name="date_today">dziś</string>
-    <string name="cd_day_dial">Dzisiaj: %1$s z %2$s kroków, %3$s, w ruchu %4$s z %5$s</string>
+    <string name="cd_day_dial">Dzisiaj: %1$s z %2$s kroków, %3$s z %4$s kcal, w ruchu %5$s z %6$s</string>
 
     <!-- The handoff's two sentences as plurals, to be reviewed: the days are those the watch has counted on, one on the first day ("0 z 1 dnia"). -->
     <plurals name="label_goal_reached_days">

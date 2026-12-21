@@ -15,13 +15,27 @@ import sh.hnet.watch.health.data.Span
 import sh.hnet.watch.health.data.Sum
 import sh.hnet.watch.health.profile.ProfileNumber
 import sh.hnet.watch.health.profile.ProfileValues
+import java.time.LocalDate
 
 /**
  * The day it is, as the screens show it: the [steps] and the way they made, in millimetres, the steps [goal] of now,
  * what each hour of the clock holds, the hours the person moved in ([hours]) with the goal for them of now
- * ([hoursGoal]), and how many minutes on the move each hour of the clock has ([moving]).
+ * ([hoursGoal]), how many minutes on the move each hour of the clock has ([moving]), the active [energy] in calories
+ * with its goal of now in kilocalories ([energyGoal]), and what the body uses at rest in a day ([restingKcal]).
  */
-data class Today(val steps: Int, val distance: Long, val goal: Int, val byHour: List<Sum>, val hours: Set<Int>, val hoursGoal: Int, val moving: List<Int>, val profile: ProfileValues) {
+data class Today(
+    val steps: Int,
+    val distance: Long,
+    val goal: Int,
+    val byHour: List<Sum>,
+    val hours: Set<Int>,
+    val hoursGoal: Int,
+    val moving: List<Int>,
+    val energy: Long,
+    val energyGoal: Int,
+    val restingKcal: Int,
+    val profile: ProfileValues,
+) {
     /** How far the hour of the clock [hour] is on its way to being one on the move, 0 to 1 ([Recorder.onTheWay]). */
     fun onTheWay(hour: Int): Float = Recorder.onTheWay(moving, hour)
 }
@@ -40,7 +54,19 @@ fun rememberToday(store: HealthApplication.Store, moment: Moment): Today? {
         val minutes = Recorder.minutesOf(day, zone)
         combine(dao.observeDay(day), dao.observeMinutes(minutes.first, minutes.last + 1), store.values) { row, of, profile ->
             val moving = Recorder.minutesOnTheMove(of, zone)
-            Today(row?.steps ?: 0, row?.distance ?: 0, profile[ProfileNumber.GOAL_STEPS], Recorder.byHour(of, zone), Recorder.hoursOnTheMove(moving), profile[ProfileNumber.GOAL_HOURS], moving, profile)
+            Today(
+                steps = row?.steps ?: 0,
+                distance = row?.distance ?: 0,
+                goal = profile[ProfileNumber.GOAL_STEPS],
+                byHour = Recorder.byHour(of, zone),
+                hours = Recorder.hoursOnTheMove(moving),
+                hoursGoal = profile[ProfileNumber.GOAL_HOURS],
+                moving = moving,
+                energy = row?.energy ?: 0,
+                energyGoal = profile.energyGoalKcal,
+                restingKcal = profile.restingKcalPerDay(LocalDate.ofEpochDay(day).year),
+                profile = profile,
+            )
         }.distinctUntilChanged().flowOn(Dispatchers.Default)
     }
     val today by flow.collectAsStateWithLifecycle(initialValue = null)

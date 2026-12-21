@@ -4,6 +4,8 @@
 <resources>
     <color name="health_steps">#96D68F</color>
     <color name="health_steps_on">#003A0A</color>
+    <color name="health_energy">#FFB787</color>
+    <color name="health_energy_on">#522300</color>
     <color name="health_move">#86CEFF</color>
     <!-- The hour under way, in the ring, until it is one on the move: a darker sky (design SPEC §1.4, revision 4) -->
     <color name="health_move_pending">#3F6E8C</color>

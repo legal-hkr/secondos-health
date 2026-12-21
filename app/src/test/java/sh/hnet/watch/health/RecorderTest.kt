@@ -34,7 +34,7 @@ class RecorderTest {
         assertEquals(day19, Recorder.dayOf(early, ZoneId.of("UTC")))
         val minutes = listOf(Minute(late, 10, 8000), Minute(early, 20, 16_000), Minute(early + 1, 5, 4000))
         // Each with the goals of now; the hours on the move are counted where the day is written, from all its minutes
-        assertEquals(listOf(Day(day19, 10, 8000, 8000, hours = 0, hoursGoal = 12), Day(day19 + 1, 25, 20_000, 8000, hours = 0, hoursGoal = 12)), Recorder.days(minutes, warsaw, goal = 8000, hoursGoal = 12))
+        assertEquals(listOf(Day(day19, 10, 8000, 8000, hours = 0, hoursGoal = 12, energyGoal = 300), Day(day19 + 1, 25, 20_000, 8000, hours = 0, hoursGoal = 12, energyGoal = 300)), Recorder.days(minutes, warsaw, goal = 8000, hoursGoal = 12, energyGoal = 300))
     }
 
     @Test fun aDayHasTheMinutesOfItsOwnZone() {

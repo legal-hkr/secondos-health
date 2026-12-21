@@ -9,6 +9,7 @@ import androidx.room3.Entity
 import androidx.room3.Insert
 import androidx.room3.OnConflictStrategy
 import androidx.room3.PrimaryKey
+import androidx.room3.ProvidedAutoMigrationSpec
 import androidx.room3.Query
 import androidx.room3.Room
 import androidx.room3.RoomDatabase
@@ -26,14 +27,21 @@ import java.time.ZoneId
  * [Recorder.KEPT_DAYS] days.
  */
 @Entity(tableName = "minute")
-data class Minute(@PrimaryKey val minute: Long, val steps: Int, val distance: Long)
+data class Minute(
+    @PrimaryKey val minute: Long,
+    val steps: Int,
+    val distance: Long,
+    /** What the minute's steps added to rest, in calories ([Energy.active]), from the weight the profile had when the minute was written. */
+    @ColumnInfo(defaultValue = "0") val energy: Long = 0,
+)
 
 /**
  * One day's sums: the day as the watch's own time zone had it when its minutes were written (days since 1970), its
  * steps, their distance in millimetres and the steps goal the day had when it was last written – a goal changed
  * later doesn't change which days reached theirs. The same for the hours on the move: [hours] of them, counted from
- * the day's minutes each time some are written, and [hoursGoal], the goal the day had. Kept for good: the minutes
- * go after a month, the days stay.
+ * the day's minutes each time some are written, and [hoursGoal], the goal the day had; and for the active energy:
+ * [energy] in calories, the sum of its minutes', and [energyGoal] in kilocalories. Kept for good: the minutes go
+ * after a month, the days stay.
  */
 @Entity(tableName = "day")
 data class Day(
@@ -45,6 +53,8 @@ data class Day(
     // The days from before the goal could be chosen had ten: written out, here and in the column – it stays what it
     // was whatever a later version makes of the goal one starts with
     @ColumnInfo(defaultValue = "10") val hoursGoal: Int = 10,
+    @ColumnInfo(defaultValue = "0") val energy: Long = 0,
+    @ColumnInfo(defaultValue = "0") val energyGoal: Int = 0,
 )
 
 /** What the step ledger must remember between runs of the app: the last reading accounted for – its count, and its time since the watch started. One row. */
@@ -53,22 +63,39 @@ data class Ledger(@PrimaryKey val id: Int = 0, val count: Long, val elapsed: Lon
 
 /**
  * What the phone has taken of a quarter of an hour (LOGIKA §29): the quarter by its first minute (minutes since 1970,
- * UTC) with its steps and their distance as they were when the phone said it had written them down. A quarter whose
- * minutes now add up to something else is the phone's to get again.
+ * UTC) with its steps, their distance and their energy (calories) as they were when the phone said it had written
+ * them down. A quarter whose minutes now add up to something else is the phone's to get again.
  */
 @Entity(tableName = "sent")
-data class Sent(@PrimaryKey val quarter: Long, val steps: Int, val distance: Long)
+data class Sent(@PrimaryKey val quarter: Long, val steps: Int, val distance: Long, @ColumnInfo(defaultValue = "0") val energy: Long = 0)
 
 /**
  * One row: when the phone last took anything (the wall clock's milliseconds), for "Przesłano: dziś, 10:40", and which
  * phone that was, as the bridge names it ([phone]: a digest of the phone's key) – [Sent] is what that phone has, and
  * another phone starts with nothing taken.
+ * [kinds]: the kinds of data the phone took then ([Kinds]): a phone that takes a kind more gets everything again,
+ * for that kind's sake.
  */
 @Entity(tableName = "sync")
-data class Sync(@PrimaryKey val id: Int = 0, val takenAt: Long, val phone: String)
+data class Sync(@PrimaryKey val id: Int = 0, val takenAt: Long, val phone: String, @ColumnInfo(defaultValue = "1") val kinds: Int = Kinds.STEPS)
 
-/** A quarter of an hour's steps and distance, added up from its minutes. */
-data class Quarter(val quarter: Long, val steps: Int, val distance: Long)
+/** The kinds of data a phone takes, as bits: what the phone can write down where it keeps them. */
+object Kinds {
+    /** Steps and their distance. */
+    const val STEPS = 1
+
+    /** Active energy. */
+    const val ENERGY = 2
+
+    /**
+     * Whether a phone that takes [asked] takes a kind it didn't when it [had] what it has: everything kept is its to
+     * get again then – what it has of the quarters lacks that kind. One that takes less than before lacks nothing.
+     */
+    fun adds(asked: Int, had: Int): Boolean = asked and had.inv() != 0
+}
+
+/** A quarter of an hour's steps, distance and active energy, added up from its minutes. */
+data class Quarter(val quarter: Long, val steps: Int, val distance: Long, val energy: Long = 0)
 
 @Dao
 interface StepDao {
@@ -123,6 +150,10 @@ interface StepDao {
     @Query("UPDATE day SET hoursGoal = :goal WHERE day = :day")
     suspend fun setHoursGoal(day: Long, goal: Int)
 
+    /** And for the goal of active energy, in kilocalories. */
+    @Query("UPDATE day SET energyGoal = :goal WHERE day = :day")
+    suspend fun setEnergyGoal(day: Long, goal: Int)
+
     @Query("DELETE FROM minute")
     suspend fun forgetMinutes()
 
@@ -143,7 +174,7 @@ interface StepDao {
 
     // For the phone: the quarters as the minutes have them – from [from], a quarter's first minute: minutes left over
     // from before, written under a clock that was wrong, are nobody's to send – and what the phone took of them
-    @Query("SELECT (minute / 15) * 15 AS quarter, SUM(steps) AS steps, SUM(distance) AS distance FROM minute WHERE minute >= :from AND minute < :until GROUP BY minute / 15 ORDER BY minute / 15")
+    @Query("SELECT (minute / 15) * 15 AS quarter, SUM(steps) AS steps, SUM(distance) AS distance, SUM(energy) AS energy FROM minute WHERE minute >= :from AND minute < :until GROUP BY minute / 15 ORDER BY minute / 15")
     suspend fun quarters(from: Long, until: Long): List<Quarter>
 
     @Query("SELECT * FROM sent")
@@ -169,15 +200,18 @@ interface StepDao {
     suspend fun forgetSync()
 
     /**
-     * The quarters are asked for by [phone]. Another phone than the one that took the last has taken nothing: it
-     * gets everything kept (owner's D117), and "Przesłano" starts anew.
+     * The quarters are asked for by [phone], which takes [kinds] of data. Another phone than the one that took the
+     * last has taken nothing: it gets everything kept (owner's D117), and "Przesłano" starts anew. The same phone
+     * taking a kind it didn't take before gets everything again too: what it has of the quarters lacks that kind.
      */
     @Transaction
-    suspend fun forPhone(phone: String) {
+    suspend fun forPhone(phone: String, kinds: Int) {
         val sync = sync() ?: return
         if (sync.phone != phone) {
             forgetSent()
             forgetSync()
+        } else if (Kinds.adds(kinds, sync.kinds)) {
+            forgetSent()
         }
     }
 
@@ -193,11 +227,11 @@ interface StepDao {
      * (review) – their sums would be steps kept after "Usuń wszystkie dane".
      */
     @Transaction
-    suspend fun taken(taken: List<Sent>, at: Long, phone: String) {
-        forPhone(phone)
+    suspend fun taken(taken: List<Sent>, at: Long, phone: String, kinds: Int) {
+        forPhone(phone, kinds)
         putSent(taken)
         forgetSentWithoutMinutes()
-        put(Sync(takenAt = at, phone = phone))
+        put(Sync(takenAt = at, phone = phone, kinds = kinds))
     }
 
     @Query("SELECT COUNT(*) FROM minute")
@@ -209,22 +243,36 @@ interface StepDao {
     /**
      * Adds steps to their minutes and days and moves the ledger on, as one: a stop between them must neither lose
      * steps nor count them twice when the counter is read again. [zone]: where the days in [days] are days – their
-     * hours on the move are counted from their minutes there.
+     * hours on the move are counted from their minutes there. [weightG]: what the steps carried – a minute's energy
+     * is worked out from all its steps together (whether it was one of running is told by how many there were), and
+     * its day gets what that changed.
      */
     @Transaction
-    suspend fun add(minutes: List<Minute>, days: List<Day>, ledger: Ledger, forgetBefore: Long, zone: ZoneId) {
+    suspend fun add(minutes: List<Minute>, days: List<Day>, ledger: Ledger, forgetBefore: Long, zone: ZoneId, weightG: Int) {
+        val energy = HashMap<Long, Long>()
         for (added in minutes) {
             val had = minute(added.minute)
-            put(if (had == null) added else Minute(added.minute, had.steps + added.steps, had.distance + added.distance))
+            val steps = (had?.steps ?: 0) + added.steps
+            val distance = (had?.distance ?: 0) + added.distance
+            val now = Energy.grown(had?.energy ?: 0, steps, distance, weightG)
+            put(Minute(added.minute, steps, distance, now))
+            energy.merge(Recorder.dayOf(added.minute, zone), now - (had?.energy ?: 0), Long::plus)
         }
         for (added in days) {
             val had = day(added.day)
+            val more = energy[added.day] ?: 0
             // Counted anew from the day's minutes: what makes an hour one on the move is what its minutes hold, not
             // what a batch adds to them. Never fewer than the day had: its first minutes may be gone by now
             val of = Recorder.minutesOf(added.day, zone)
             val hours = Recorder.hoursOnTheMove(minutesWith(of.first, of.last + 1, Recorder.MOVE_STEPS), zone).size
             // A day there already keeps its goals: steps that come late don't bring a later day's goals with them (review)
-            put(if (had == null) added.copy(hours = hours) else had.copy(steps = had.steps + added.steps, distance = had.distance + added.distance, hours = maxOf(had.hours, hours)))
+            put(
+                if (had == null) {
+                    added.copy(hours = hours, energy = more)
+                } else {
+                    had.copy(steps = had.steps + added.steps, distance = had.distance + added.distance, hours = maxOf(had.hours, hours), energy = had.energy + more)
+                },
+            )
         }
         put(ledger)
         forgetMinutesBefore(forgetBefore)
@@ -258,19 +306,74 @@ class HoursOfDays : AutoMigrationSpec {
     }
 }
 
-// 2: what the phone has taken (sent, sync); 3: a day's hours on the move and their goal
+/**
+ * 3 → 4: the minutes still kept get their active energy, from the weight the profile has now ([weightG]) – nothing
+ * says what it was when they were walked –, their days the sum of it and the energy goal of now ([goalKcal]); what
+ * the phone took of each quarter is taken to have had the quarter's energy, so that nothing is sent again for the
+ * column's sake: a phone that starts taking energy asks for everything itself ([StepDao.forPhone]). The profile isn't
+ * in the database: whoever opens it hands the two values over.
+ */
+@ProvidedAutoMigrationSpec
+class EnergyOfMinutes(private val weightG: Int, private val goalKcal: Int) : AutoMigrationSpec {
+    override suspend fun onPostMigrate(connection: SQLiteConnection) {
+        val zone = ZoneId.systemDefault()
+        // Each minute by the one formula there is (Energy.active), not by a second one written in SQL: thirty days of
+        // minutes at most, once
+        val minutes = ArrayList<Pair<Long, Long>>()
+        val days = HashMap<Long, Long>()
+        connection.prepare("SELECT minute, steps, distance FROM minute").use { rows ->
+            while (rows.step()) {
+                val energy = Energy.active(rows.getInt(1), rows.getLong(2), weightG)
+                minutes += rows.getLong(0) to energy
+                days.merge(Recorder.dayOf(rows.getLong(0), zone), energy, Long::plus)
+            }
+        }
+        connection.prepare("UPDATE minute SET energy = ? WHERE minute = ?").use { update ->
+            for ((minute, energy) in minutes) {
+                update.bindLong(1, energy)
+                update.bindLong(2, minute)
+                update.step()
+                update.reset()
+            }
+        }
+        connection.prepare("UPDATE day SET energyGoal = ?").use { update ->
+            update.bindInt(1, goalKcal)
+            update.step()
+        }
+        connection.prepare("UPDATE day SET energy = ? WHERE day = ?").use { update ->
+            for ((day, energy) in days) {
+                update.bindLong(1, energy)
+                update.bindLong(2, day)
+                update.step()
+                update.reset()
+            }
+        }
+        connection.prepare("UPDATE sent SET energy = (SELECT COALESCE(SUM(energy), 0) FROM minute WHERE minute.minute >= sent.quarter AND minute.minute < sent.quarter + 15)").use { it.step() }
+    }
+}
+
+// 2: what the phone has taken (sent, sync); 3: a day's hours on the move and their goal; 4: active energy
 @Database(
     entities = [Minute::class, Day::class, Ledger::class, Sent::class, Sync::class],
-    version = 3,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3, spec = HoursOfDays::class)],
+    version = 4,
+    autoMigrations = [
+        AutoMigration(from = 1, to = 2),
+        AutoMigration(from = 2, to = 3, spec = HoursOfDays::class),
+        AutoMigration(from = 3, to = 4, spec = EnergyOfMinutes::class),
+    ],
 )
 abstract class HealthDatabase : RoomDatabase() {
     abstract fun steps(): StepDao
 
     companion object {
-        /** Opens the database: in the user's own storage, so only once the watch has been unlocked since its start. */
-        fun open(context: Context): HealthDatabase = Room.databaseBuilder<HealthDatabase>(context.applicationContext, "health.db")
+        /**
+         * Opens the database: in the user's own storage, so only once the watch has been unlocked since its start.
+         * [weightG] and [energyGoalKcal]: the profile's of now, for a database from before energy was kept
+         * ([EnergyOfMinutes]).
+         */
+        fun open(context: Context, weightG: Int, energyGoalKcal: Int): HealthDatabase = Room.databaseBuilder<HealthDatabase>(context.applicationContext, "health.db")
             .setDriver(AndroidSQLiteDriver())
+            .addAutoMigrationSpec(EnergyOfMinutes(weightG, energyGoalKcal))
             .build()
     }
 }

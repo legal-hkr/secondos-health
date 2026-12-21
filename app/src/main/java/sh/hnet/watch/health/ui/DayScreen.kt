@@ -39,6 +39,7 @@ import sh.hnet.watch.health.HealthApplication
 import sh.hnet.watch.health.Measure
 import sh.hnet.watch.health.R
 import sh.hnet.watch.health.Route
+import sh.hnet.watch.health.data.Energy
 
 /**
  * Zdrowie's first screen: three pages side by side, turned by a swipe – the day's picture, the day's measures, the
@@ -133,16 +134,17 @@ private val EVERY_GESTURE = object : GestureInclusion {
 private fun PicturePage(today: Today, hour: Int) {
     val locale = LocalConfiguration.current.locales[0]
     val steps = Format.number(today.steps, locale)
-    val distance = Format.distance(today.distance, locale)
+    val energy = Format.number(Energy.kcal(today.energy), locale)
+    val hours = pluralStringResource(R.plurals.unit_hours, today.hours.size, today.hours.size)
     ScreenScaffold(timeText = {}) {
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
             DayDial(
                 stepsText = steps,
                 stepsLabel = stringResource(R.string.unit_steps),
                 progress = if (today.goal > 0) today.steps.toFloat() / today.goal else 0f,
-                distance = distance,
-                // The hours in their shortest form: with "godz." the row doesn't fit the dial beside a distance with its unit
-                hoursText = pluralStringResource(R.plurals.unit_hours_dial, today.hours.size, today.hours.size),
+                energyText = energy,
+                energyProgress = if (today.energyGoal > 0) today.energy.toFloat() / (today.energyGoal * Energy.CAL_PER_KCAL) else 0f,
+                hoursText = hours,
                 segments = today.hoursGoal,
                 hours = today.hours.size,
                 onTheWay = today.onTheWay(hour),
@@ -150,8 +152,9 @@ private fun PicturePage(today: Today, hour: Int) {
                     R.string.cd_day_dial,
                     steps,
                     Format.number(today.goal, locale),
-                    distance,
-                    pluralStringResource(R.plurals.unit_hours, today.hours.size, today.hours.size),
+                    energy,
+                    Format.number(today.energyGoal, locale),
+                    hours,
                     Format.number(today.hoursGoal, locale),
                 ),
                 modifier = Modifier.size(DIAL),
@@ -165,6 +168,7 @@ private fun PicturePage(today: Today, hour: Int) {
 private fun MeasuresPage(today: Today, go: (Route) -> Unit) {
     val locale = LocalConfiguration.current.locales[0]
     val hours = pluralStringResource(R.plurals.unit_hours, today.hours.size, today.hours.size)
+    val unit = stringResource(R.string.unit_kcal)
     HealthList(stringResource(R.string.label_today)) { spec ->
         item {
             NavRow(
@@ -185,6 +189,17 @@ private fun MeasuresPage(today: Today, go: (Route) -> Unit) {
                 value = Format.distance(today.distance, locale),
                 icon = R.drawable.ic_straighten,
                 iconTint = colorResource(R.color.health_distance),
+            )
+        }
+        item {
+            NavRow(
+                label = stringResource(R.string.label_energy),
+                spec = spec,
+                onClick = { go(Route.Of(Measure.ENERGY)) },
+                value = stringResource(R.string.value_with_goal, Format.kcal(today.energy, locale, unit), Format.number(today.energyGoal, locale)),
+                icon = R.drawable.ic_local_fire_department,
+                iconTint = colorResource(R.color.health_energy),
+                valueLines = 3,
             )
         }
         item {

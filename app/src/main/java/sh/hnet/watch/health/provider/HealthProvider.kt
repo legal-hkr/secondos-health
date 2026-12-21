@@ -8,6 +8,8 @@ import android.os.Bundle
 import androidx.core.net.toUri
 import kotlinx.coroutines.runBlocking
 import sh.hnet.watch.health.HealthApplication
+import sh.hnet.watch.health.data.Energy
+import sh.hnet.watch.health.data.Kinds
 import sh.hnet.watch.health.data.Quarter
 import sh.hnet.watch.health.data.Recorder
 import sh.hnet.watch.health.data.Sent
@@ -23,13 +25,15 @@ import java.time.ZoneId
  * behind the signature permission `sh.hnet.watch.permission.HEALTH` (LOGIKA §3). `call` only, no rows:
  *
  * - [METHOD_TODAY]: the day so far, as the watch's time zone has it – its [STEPS], their [DISTANCE] in millimetres
- *   and the [GOAL_STEPS].
- * - [METHOD_PENDING] ([LIMIT] and [PHONE] in the extras): the closed quarters of an hour that phone hasn't taken, or
- *   took with other sums, the oldest first – [QUARTERS] (each by its first minute, minutes since 1970 UTC),
- *   [STEPS_OF] and [DISTANCES] side by side, and [MORE] when there are others beyond the limit. [PHONE] names the
- *   phone (a digest of its key, as the bridge gives it): another phone than the last has taken nothing yet.
- * - [METHOD_TAKEN] (the same three arrays and [PHONE] in the extras): the phone has written those down, as they
- *   were sent. Null when it wasn't recorded.
+ *   and the [GOAL_STEPS]; its active [ENERGY] and the [GOAL_ENERGY], in kilocalories.
+ * - [METHOD_PENDING] ([LIMIT], [PHONE] and [KINDS] in the extras): the closed quarters of an hour that phone hasn't
+ *   taken, or took with other sums, the oldest first – [QUARTERS] (each by its first minute, minutes since 1970 UTC),
+ *   [STEPS_OF], [DISTANCES] and [ENERGIES] (calories) side by side, and [MORE] when there are others beyond the
+ *   limit. [PHONE] names the phone (a digest of its key, as the bridge gives it): another phone than the last has
+ *   taken nothing yet. [KINDS]: the kinds of data the phone takes ([Kinds], as bits) – one that takes a kind more
+ *   than it did gets everything again.
+ * - [METHOD_TAKEN] (the same four arrays, [PHONE] and [KINDS] in the extras): the phone has written those down, as
+ *   they were sent. Null when it wasn't recorded.
  *
  * A change is told on [URI]. Nothing is said (null) before the watch has been unlocked since its start.
  */
@@ -44,38 +48,47 @@ class HealthProvider : ContentProvider() {
                 // What the counter still holds isn't in the day yet: asked for, it is with the next reading
                 app.refresh()
                 val today = store.database.steps().day(today())
+                val profile = store.profile.now()
                 Bundle().apply {
                     putInt(STEPS, today?.steps ?: 0)
                     putLong(DISTANCE, today?.distance ?: 0)
-                    putInt(GOAL_STEPS, store.profile.now()[ProfileNumber.GOAL_STEPS])
+                    putInt(GOAL_STEPS, profile[ProfileNumber.GOAL_STEPS])
+                    putInt(ENERGY, Energy.kcal(today?.energy ?: 0))
+                    putInt(GOAL_ENERGY, profile.energyGoalKcal)
                 }
             }
             METHOD_PENDING -> runBlocking {
                 val phone = extras?.getString(PHONE)?.takeIf { PHONE_ID.matches(it) } ?: return@runBlocking null
+                val kinds = extras.getInt(KINDS).takeIf { it and ALL_KINDS != 0 } ?: return@runBlocking null
                 // What the counter still holds belongs to the quarters asked for: written first
                 app.settle()
                 // One more than asked for tells whether there are more
                 val limit = (extras.getInt(LIMIT)).coerceIn(1, MAX_LIMIT)
                 val dao = store.database.steps()
-                dao.forPhone(phone)
+                dao.forPhone(phone, kinds and ALL_KINDS)
                 val pending = Recorder.pending(closedQuarters(dao), dao.sent(), limit + 1)
                 Bundle().apply {
                     putLongArray(QUARTERS, LongArray(minOf(pending.size, limit)) { pending[it].quarter })
                     putIntArray(STEPS_OF, IntArray(minOf(pending.size, limit)) { pending[it].steps })
                     putLongArray(DISTANCES, LongArray(minOf(pending.size, limit)) { pending[it].distance })
+                    putLongArray(ENERGIES, LongArray(minOf(pending.size, limit)) { pending[it].energy })
                     putBoolean(MORE, pending.size > limit)
                 }
             }
             METHOD_TAKEN -> runBlocking {
                 val phone = extras?.getString(PHONE)?.takeIf { PHONE_ID.matches(it) } ?: return@runBlocking null
+                val kinds = extras.getInt(KINDS).takeIf { it and ALL_KINDS != 0 } ?: return@runBlocking null
                 val quarters = extras.getLongArray(QUARTERS) ?: return@runBlocking null
                 val steps = extras.getIntArray(STEPS_OF) ?: return@runBlocking null
                 val distances = extras.getLongArray(DISTANCES) ?: return@runBlocking null
-                if (quarters.size > MAX_LIMIT || steps.size != quarters.size || distances.size != quarters.size) return@runBlocking null
+                val energies = extras.getLongArray(ENERGIES) ?: return@runBlocking null
+                if (quarters.size > MAX_LIMIT || steps.size != quarters.size || distances.size != quarters.size || energies.size != quarters.size) return@runBlocking null
                 // Only what a quarter can be: its own first minute, and nothing below nothing
-                val taken = quarters.indices.filter { Recorder.quarterOf(quarters[it]) == quarters[it] && steps[it] >= 0 && distances[it] >= 0 }.map { Sent(quarters[it], steps[it], distances[it]) }
+                val taken = quarters.indices
+                    .filter { Recorder.quarterOf(quarters[it]) == quarters[it] && steps[it] >= 0 && distances[it] >= 0 && energies[it] >= 0 }
+                    .map { Sent(quarters[it], steps[it], distances[it], energies[it]) }
                 if (taken.isNotEmpty()) {
-                    store.database.steps().taken(taken, System.currentTimeMillis(), phone)
+                    store.database.steps().taken(taken, System.currentTimeMillis(), phone, kinds and ALL_KINDS)
                     context?.contentResolver?.notifyChange(URI, null)
                 }
                 Bundle()
@@ -113,7 +126,7 @@ class HealthProvider : ContentProvider() {
                 val today = dao.day(today())
                 val ledger = dao.ledger()
                 val hours = Recorder.hoursOnTheMove(Recorder.minutesOf(today(), ZoneId.systemDefault()).let { dao.minutes(it.first, it.last + 1) }, ZoneId.systemDefault())
-                writer.println("Today: ${today?.steps ?: 0} steps, ${(today?.distance ?: 0) / 1000} m; goal ${profile[ProfileNumber.GOAL_STEPS]}; hours on the move ${hours.sorted()}, goal ${profile[ProfileNumber.GOAL_HOURS]}")
+                writer.println("Today: ${today?.steps ?: 0} steps, ${(today?.distance ?: 0) / 1000} m; goal ${profile[ProfileNumber.GOAL_STEPS]}; hours on the move ${hours.sorted()}, goal ${profile[ProfileNumber.GOAL_HOURS]}; active energy ${Energy.kcal(today?.energy ?: 0)} kcal, goal ${profile.energyGoalKcal} (chosen ${profile[ProfileNumber.GOAL_ENERGY_KCAL]})")
                 writer.println("Step length in use: ${profile.strideMm} mm (${profile.strideSource}; typed ${profile[ProfileNumber.STRIDE_MM]}, measured ${profile.measuredStrideMm}, height ${profile[ProfileNumber.HEIGHT_CM]} cm)")
                 writer.println("Kept: ${dao.minuteCount()} minutes, ${dao.dayCount()} days")
                 val quarters = closedQuarters(dao)
@@ -145,17 +158,24 @@ class HealthProvider : ContentProvider() {
         const val STEPS = "steps"
         const val DISTANCE = "distance"
         const val GOAL_STEPS = "goal_steps"
+        const val ENERGY = "energy"
+        const val GOAL_ENERGY = "goal_energy"
         const val METHOD_PENDING = "pending"
         const val METHOD_TAKEN = "taken"
         const val LIMIT = "limit"
         const val QUARTERS = "quarters"
         const val STEPS_OF = "steps_of"
         const val DISTANCES = "distances"
+        const val ENERGIES = "energies"
+        const val KINDS = "kinds"
         const val MORE = "more"
         const val PHONE = "phone"
 
         /** A phone as the bridge names it: the digest of its key written out. */
         private val PHONE_ID = Regex("[0-9a-f]{64}")
+
+        /** Every kind of data there is to send ([Kinds]). */
+        private const val ALL_KINDS = Kinds.STEPS or Kinds.ENERGY
 
         /** The most quarters one call gives or takes: about two days of them. */
         const val MAX_LIMIT = 200

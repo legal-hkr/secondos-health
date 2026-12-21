@@ -80,11 +80,13 @@ class HealthApplication : Application() {
     private class Forget(val at: Long, val done: CompletableDeferred<Boolean>) : Work
 
     /**
-     * A goal was changed – [number], to [value]: today's row gets it, also with no further step to bring it (review).
+     * A goal was changed – [which], to [value]: today's row gets it, also with no further step to bring it (review).
      * In the writing job's turn: a batch being written with the goal from before can't leave today's first row with
      * it (review).
      */
-    private class Goal(val number: ProfileNumber, val value: Int) : Work
+    private class Goal(val which: Which, val value: Int) : Work {
+        enum class Which { STEPS, HOURS, ENERGY }
+    }
 
     /** The counter has handed over what it held: whoever waited for that ([settle]) hears it once those steps are written. */
     private class Handed(val waiting: List<Waiter>) : Work
@@ -144,8 +146,9 @@ class HealthApplication : Application() {
             // Not listened to at the start (the permission came later): tried again now
             listen()
             val profile = Profile(this@HealthApplication)
-            val values = profile.values.stateIn(scope, SharingStarted.Eagerly, profile.now())
-            val opened = Store(HealthDatabase.open(this@HealthApplication), profile, values, StrideCalibrator(this@HealthApplication, scope, profile, values, flushSteps = sensor::flush))
+            val first = profile.now()
+            val values = profile.values.stateIn(scope, SharingStarted.Eagerly, first)
+            val opened = Store(HealthDatabase.open(this@HealthApplication, first.weightForEnergyG, first.energyGoalKcal), profile, values, StrideCalibrator(this@HealthApplication, scope, profile, values, flushSteps = sensor::flush))
             this@HealthApplication.opened.value = opened
             scope.launch { opened.calibration.run() }
             // Whoever asked before the storage opened, and got nothing, hears that there is something now
@@ -153,11 +156,17 @@ class HealthApplication : Application() {
             contentResolver.notifyChange(HealthProvider.URI, null)
             // The profile and the goals changed: whoever follows the options reads them again
             scope.launch { opened.profile.values.distinctUntilChanged().drop(1).collect { contentResolver.notifyChange(OptionsProvider.URI, null) } }
-            // A goal changed: for the job that writes, which gives it to today
-            for (number in listOf(ProfileNumber.GOAL_STEPS, ProfileNumber.GOAL_HOURS)) {
+            // A goal changed: for the job that writes, which gives it to today. The energy goal as it is in use: one
+            // not chosen follows the steps goal, the step length and the weight
+            val goals: List<Pair<Goal.Which, (ProfileValues) -> Int>> = listOf(
+                Goal.Which.STEPS to { it[ProfileNumber.GOAL_STEPS] },
+                Goal.Which.HOURS to { it[ProfileNumber.GOAL_HOURS] },
+                Goal.Which.ENERGY to { it.energyGoalKcal },
+            )
+            for ((which, of) in goals) {
                 scope.launch {
-                    opened.profile.values.map { it[number] }.distinctUntilChanged().drop(1).collect { goal ->
-                        work.trySend(Goal(number, goal))
+                    opened.profile.values.map(of).distinctUntilChanged().drop(1).collect { goal ->
+                        work.trySend(Goal(which, goal))
                         hurry.trySend(Unit)
                     }
                 }
@@ -249,7 +258,11 @@ class HealthApplication : Application() {
                 is Handed -> asked.waiting.forEach { it.done.complete(Unit) }
                 is Goal -> try {
                     val today = Recorder.dayOf(System.currentTimeMillis() / StepLedger.MINUTE_MS, ZoneId.systemDefault())
-                    if (asked.number == ProfileNumber.GOAL_HOURS) dao.setHoursGoal(today, asked.value) else dao.setGoal(today, asked.value)
+                    when (asked.which) {
+                        Goal.Which.STEPS -> dao.setGoal(today, asked.value)
+                        Goal.Which.HOURS -> dao.setHoursGoal(today, asked.value)
+                        Goal.Which.ENERGY -> dao.setEnergyGoal(today, asked.value)
+                    }
                     contentResolver.notifyChange(HealthProvider.URI, null)
                 } catch (e: CancellationException) {
                     throw e
@@ -304,10 +317,11 @@ class HealthApplication : Application() {
             val zone = ZoneId.systemDefault()
             dao.add(
                 minutes,
-                Recorder.days(minutes, zone, profile[ProfileNumber.GOAL_STEPS], profile[ProfileNumber.GOAL_HOURS]),
+                Recorder.days(minutes, zone, profile[ProfileNumber.GOAL_STEPS], profile[ProfileNumber.GOAL_HOURS], profile.energyGoalKcal),
                 Ledger(count = count, elapsed = current.lastElapsed ?: 0),
                 Recorder.keptFrom(System.currentTimeMillis() / StepLedger.MINUTE_MS),
                 zone,
+                profile.weightForEnergyG,
             )
             if (steps.isNotEmpty()) contentResolver.notifyChange(HealthProvider.URI, null)
             return current

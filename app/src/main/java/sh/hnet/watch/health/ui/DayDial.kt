@@ -46,27 +46,38 @@ import kotlin.math.sin
  * and close when they are reached. On the edge the hours on the move: as many segments as the goal has hours, filled
  * in order from the top, one for each hour on the move – when they happened is on "W ruchu"'s own screen. The hour
  * of the clock under way, until it is one on the move, fills the next segment in a darker shade by its minutes on
- * the move. On the left the steps toward their goal, filling upward from their icon; in the middle the steps and,
- * under them, the way covered and the hours on the move. Before the energy's stage there is no right arc, and the
- * distance stands in the energy's place, with its unit (owner, 20 Dec 2026); the hours are then written in their
- * shortest form ("4 h"), or the row wouldn't fit.
+ * the move. On the left the steps toward their goal, filling upward from their icon; on the right the active energy
+ * toward its goal, filling downward from its; in the middle the steps and, under them, the energy and the hours on
+ * the move. A goal reached closes its arc and puts its icon in a circle of the goal's color.
  *
  * Built from Wear's own indicators laid over each other; only the icon at the arc's start is placed here. Their
  * lambdas must read state: the indicators follow what a lambda reads, not the lambda itself (review).
  *
  * @param stepsText The steps, written out; [stepsLabel] under them
  * @param progress The steps as a part of their goal, 0 to 1
+ * @param energyText The active energy in kilocalories, written out, without the unit: its icon says what it is
+ * @param energyProgress The active energy as a part of its goal, 0 to 1
  * @param segments The hours on the move the day is to have
  * @param hours The hours on the move the day has; more than [segments] leave the ring closed
  * @param onTheWay How far the hour under way is on its way to being one on the move, 0 to 1
  */
 @Composable
-fun DayDial(stepsText: String, stepsLabel: String, progress: Float, distance: String, hoursText: String, segments: Int, hours: Int, onTheWay: Float, description: String, modifier: Modifier = Modifier) {
-    val steps = colorResource(R.color.health_steps)
+fun DayDial(
+    stepsText: String,
+    stepsLabel: String,
+    progress: Float,
+    energyText: String,
+    energyProgress: Float,
+    hoursText: String,
+    segments: Int,
+    hours: Int,
+    onTheWay: Float,
+    description: String,
+    modifier: Modifier = Modifier,
+) {
+    val energy = colorResource(R.color.health_energy)
     val move = colorResource(R.color.health_move)
     val track = MaterialTheme.colorScheme.surfaceContainerHigh
-    val reached = progress >= 1f
-    val shown by rememberUpdatedState(progress.coerceIn(0f, 1f))
     val count = segments.coerceAtLeast(1)
     // The hour under way reaches into the segment after the last one on the move. Nothing at all while nothing is on
     // its way: a fraction that stands for whole segments comes back from Wear's own arithmetic a hair over for some
@@ -101,28 +112,10 @@ fun DayDial(stepsText: String, stepsLabel: String, progress: Float, distance: St
                 gapSize = RING_GAP,
             )
         }
-        // The left arc: the steps toward their goal, from the lower left upward (the design's 200° to 340°, counted
-        // from the top). It begins after its icon, which stands at the arc's own start (board HK01)
-        CircularProgressIndicator(
-            progress = { shown },
-            modifier = Modifier.size(ARC_RADIUS * 2 + ARC),
-            startAngle = ARC_START + ICON_ANGLE,
-            endAngle = ARC_END,
-            colors = ProgressIndicatorDefaults.colors(indicatorColor = steps, trackColor = track),
-            strokeWidth = ARC,
-        )
-        // The goal's icon at the arc's start; in a circle of the goal's color once the goal is reached
-        val iconAngle = Math.toRadians(ARC_START.toDouble())
-        Box(
-            Modifier
-                // Where the arc is, whichever way the language is written
-                .absoluteOffset(x = ARC_RADIUS * cos(iconAngle).toFloat(), y = ARC_RADIUS * sin(iconAngle).toFloat())
-                .size(ICON_CIRCLE)
-                .background(if (reached) steps else Color.Transparent, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(painterResource(R.drawable.ic_footprint), contentDescription = null, modifier = Modifier.size(ICON), tint = if (reached) colorResource(R.color.health_steps_on) else steps)
-        }
+        // The left arc: the steps, from the lower left upward (the design's 200° to 340°, counted from the top). The
+        // right one: the energy, from the upper right downward (20° to 160°)
+        GoalArc(progress, STEPS_START, STEPS_END, colorResource(R.color.health_steps), colorResource(R.color.health_steps_on), R.drawable.ic_footprint, track)
+        GoalArc(energyProgress, ENERGY_START, ENERGY_END, energy, colorResource(R.color.health_energy_on), R.drawable.ic_local_fire_department, track)
         // The middle: a drawing, as a face's numbers – it keeps its size at every font size (design SPEC §3.2)
         CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 1f)) {
             Column(Modifier.widthIn(max = MIDDLE), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -130,11 +123,41 @@ fun DayDial(stepsText: String, stepsLabel: String, progress: Float, distance: St
                 Text(stepsLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Small(R.drawable.ic_straighten, colorResource(R.color.health_distance), distance)
+                    Small(R.drawable.ic_local_fire_department, energy, energyText)
                     Small(R.drawable.ic_directions_walk, move, hoursText)
                 }
             }
         }
+    }
+}
+
+/**
+ * A goal's arc on the dial: from [start] to [end], clockwise, Wear's degrees (from three o'clock), filled by
+ * [progress], 0 to 1. It begins after its icon, which stands at the arc's own start (board HN01) – in a circle of the
+ * goal's [color] once the goal is reached, the icon then in [onColor].
+ */
+@Composable
+private fun GoalArc(progress: Float, start: Float, end: Float, color: Color, onColor: Color, icon: Int, track: Color) {
+    val reached = progress >= 1f
+    val shown by rememberUpdatedState(progress.coerceIn(0f, 1f))
+    CircularProgressIndicator(
+        progress = { shown },
+        modifier = Modifier.size(ARC_RADIUS * 2 + ARC),
+        startAngle = start + ICON_ANGLE,
+        endAngle = end,
+        colors = ProgressIndicatorDefaults.colors(indicatorColor = color, trackColor = track),
+        strokeWidth = ARC,
+    )
+    val angle = Math.toRadians(start.toDouble())
+    Box(
+        Modifier
+            // Where the arc is, whichever way the language is written
+            .absoluteOffset(x = ARC_RADIUS * cos(angle).toFloat(), y = ARC_RADIUS * sin(angle).toFloat())
+            .size(ICON_CIRCLE)
+            .background(if (reached) color else Color.Transparent, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(ICON), tint = if (reached) onColor else color)
     }
 }
 
@@ -156,15 +179,19 @@ private val RING_GAP = 3.5.dp
 private val RING_INSET = CircularProgressIndicatorDefaults.FullScreenPadding
 private val ARC = 8.dp
 private val ARC_RADIUS = 84.dp
-private const val ARC_START = 110f
-private const val ARC_END = 250f
+private const val STEPS_START = 110f
+private const val STEPS_END = 250f
+private const val ENERGY_START = 290f
+
+/** Less than the start: the arc runs on through three o'clock. */
+private const val ENERGY_END = 70f
 private val ICON = 12.dp
 private val ICON_CIRCLE = 18.dp
 
 /** The part of the arc its icon takes, in degrees: the icon's circle (9 dp at the arc's radius) and a little air – the arc's round end lies within the arc itself. */
 private const val ICON_ANGLE = 8f
 
-/** The middle's width: what fits between the left arc and the place the energy's arc will take (the design's 110 dp is the text's own column; the row under it is wider on the boards too). */
+/** The middle's width: what fits between the two arcs (the design's 110 dp is the text's own column; the row under it is wider on the boards too). */
 private val MIDDLE = 140.dp
 
 /** The steps keep their size up to six digits with their separator, then step down. */

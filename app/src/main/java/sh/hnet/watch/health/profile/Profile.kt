@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import sh.hnet.watch.health.calibration.StrideMeasure
+import sh.hnet.watch.health.data.Energy
 import sh.hnet.watch.health.data.Recorder
 import java.io.IOException
 import java.time.Year
@@ -45,6 +46,12 @@ enum class ProfileNumber(val key: String, private val first: Int, private val la
 
     /** The hours on the move a day is to have (design SPEC §3.5: 1 to 18, 10 unless chosen). */
     GOAL_HOURS("health_goal_hours", 1, 18, unset = Recorder.DEFAULT_GOAL_HOURS),
+
+    /**
+     * The active energy a day is to have, in kilocalories. 0: not chosen – the goal is then what the steps goal
+     * uses ([ProfileValues.energyGoalKcal]; owner's D122), and follows it.
+     */
+    GOAL_ENERGY_KCAL("health_goal_energy_kcal", Energy.GOAL_RANGE_KCAL.first, Energy.GOAL_RANGE_KCAL.last),
     ;
 
     /** The values the option takes in the year [year], besides "not said". */
@@ -123,6 +130,34 @@ data class ProfileValues(
             autoCalibration && measuredStrideMm in Stride.RANGE_MM -> StrideSource.GPS
             else -> StrideSource.HEIGHT
         }
+
+    /** The weight energy is worked out with, in grams: the one said, else the design's for nobody in particular. */
+    val weightForEnergyG: Int get() = this[ProfileNumber.WEIGHT_G].takeIf { it > 0 } ?: Energy.DEFAULT_WEIGHT_G
+
+    /** What the body uses at rest in a day, in kilocalories, in the year [year]: from what was said, the design's values for the rest. */
+    fun restingKcalPerDay(year: Int): Int = Energy.restingKcalPerDay(
+        weightG = weightForEnergyG,
+        heightCm = this[ProfileNumber.HEIGHT_CM].takeIf { it > 0 } ?: Stride.DEFAULT_HEIGHT_CM,
+        age = this[ProfileNumber.BIRTH_YEAR].takeIf { it > 0 }?.let { year - it } ?: Energy.DEFAULT_AGE,
+        female = when (sex) {
+            Sex.FEMALE -> true
+            Sex.MALE -> false
+            else -> null
+        },
+        bodyFatPercent = this[ProfileNumber.BODY_FAT_PERCENT],
+    )
+
+    /** The energy goal in use, in kilocalories: the one chosen, else what walking the steps goal uses (owner's D122). */
+    val energyGoalKcal: Int
+        get() = this[ProfileNumber.GOAL_ENERGY_KCAL].takeIf { it in Energy.GOAL_RANGE_KCAL } ?: Energy.defaultGoalKcal(this[ProfileNumber.GOAL_STEPS], strideMm, weightForEnergyG)
+
+    /**
+     * What confirming [value] in [number]'s editor stores; null: nothing. An energy goal that was never chosen stays
+     * so when the goal in use is confirmed as it stands – it goes on following the steps goal and the weight; a look
+     * at it would otherwise have frozen it (review).
+     */
+    fun confirmed(number: ProfileNumber, value: Int): Int? =
+        if (number == ProfileNumber.GOAL_ENERGY_KCAL && this[number] == 0 && value == energyGoalKcal) null else value
 
     /** Whether everything the estimates need was said (SPEC §3.2: else "Profil – niepełny"); the body fat is optional. */
     val complete: Boolean get() = this[ProfileNumber.HEIGHT_CM] > 0 && this[ProfileNumber.WEIGHT_G] > 0 && this[ProfileNumber.BIRTH_YEAR] > 0 && sex.isNotEmpty()

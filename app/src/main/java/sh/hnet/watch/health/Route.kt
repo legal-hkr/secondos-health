@@ -3,7 +3,7 @@ package sh.hnet.watch.health
 import sh.hnet.watch.health.profile.ProfileNumber
 
 /** What is measured and has a screen of its own (design SPEC §3.3). */
-enum class Measure { STEPS, DISTANCE, MOVE }
+enum class Measure { STEPS, DISTANCE, ENERGY, MOVE }
 
 /** Health's screens (design SPEC §3, §7.1): the back stack's keys. */
 sealed interface Route {

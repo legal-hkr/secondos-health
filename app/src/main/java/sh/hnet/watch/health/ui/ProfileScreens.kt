@@ -33,6 +33,7 @@ import kotlinx.coroutines.launch
 import sh.hnet.watch.health.HealthApplication
 import sh.hnet.watch.health.R
 import sh.hnet.watch.health.Route
+import sh.hnet.watch.health.data.Energy
 import sh.hnet.watch.health.profile.ProfileNumber
 import sh.hnet.watch.health.profile.ProfileValues
 import sh.hnet.watch.health.profile.Sex
@@ -99,6 +100,8 @@ private fun editing(number: ProfileNumber): Editing = when (number) {
     ProfileNumber.STRIDE_MM -> Editing(R.string.title_step_length, 10, 0, R.drawable.ic_straighten)
     ProfileNumber.GOAL_STEPS -> Editing(R.string.label_steps, 500, ProfileNumber.GOAL_STEPS.unset, R.drawable.ic_footprint)
     ProfileNumber.GOAL_HOURS -> Editing(R.string.label_on_the_move, 1, ProfileNumber.GOAL_HOURS.unset, R.drawable.ic_directions_walk)
+    // Its start is the goal in use: one not chosen yet follows the steps goal
+    ProfileNumber.GOAL_ENERGY_KCAL -> Editing(R.string.label_energy, Energy.GOAL_STEP_KCAL, 0, R.drawable.ic_local_fire_department)
     // The year has its own editor, a picker
     ProfileNumber.BIRTH_YEAR -> Editing(R.string.label_birth_year, 1, 0, R.drawable.ic_person)
 }
@@ -124,6 +127,7 @@ fun NumberScreen(app: HealthApplication, store: HealthApplication.Store, number:
         when {
             set != 0 -> set
             number == ProfileNumber.STRIDE_MM -> profile.strideMm
+            number == ProfileNumber.GOAL_ENERGY_KCAL -> profile.energyGoalKcal
             else -> editing.start
         }
     }
@@ -134,11 +138,15 @@ fun NumberScreen(app: HealthApplication, store: HealthApplication.Store, number:
         step = step,
         steps = steps,
         // The hours with their unit, which the language counts
-        value = if (number == ProfileNumber.GOAL_HOURS) pluralStringResource(R.plurals.unit_hours, value, value) else shown(number, value, locale) ?: stringResource(R.string.value_not_set),
+        value = when (number) {
+            ProfileNumber.GOAL_HOURS -> pluralStringResource(R.plurals.unit_hours, value, value)
+            ProfileNumber.GOAL_ENERGY_KCAL -> Format.kcal(value * Energy.CAL_PER_KCAL, locale, stringResource(R.string.unit_kcal))
+            else -> shown(number, value, locale) ?: stringResource(R.string.value_not_set)
+        },
         onStep = { step = it },
         onDone = {
             // Written by the app's own job: it is finished even as the screen leaves
-            app.scope.launch { store.profile.set(number, value.toLong()) }
+            profile.confirmed(number, value)?.let { confirmed -> app.scope.launch { store.profile.set(number, confirmed.toLong()) } }
             onDone()
         },
         icon = editing.icon,
@@ -146,6 +154,7 @@ fun NumberScreen(app: HealthApplication, store: HealthApplication.Store, number:
         iconTint = when (number) {
             ProfileNumber.GOAL_STEPS -> colorResource(R.color.health_steps)
             ProfileNumber.GOAL_HOURS -> colorResource(R.color.health_move)
+            ProfileNumber.GOAL_ENERGY_KCAL -> colorResource(R.color.health_energy)
             else -> Color.Unspecified
         },
     )
@@ -207,7 +216,7 @@ fun BiologicalSexScreen(app: HealthApplication, store: HealthApplication.Store, 
     }
 }
 
-/** The goals (design SPEC §3.5): the steps' and the one of hours on the move; the energy's comes with its stage. */
+/** The goals (design SPEC §3.5), in the order of the day's measures: steps, energy, hours on the move. */
 @Composable
 fun GoalsScreen(store: HealthApplication.Store, go: (Route) -> Unit) {
     val profile = rememberProfile(store)
@@ -222,6 +231,16 @@ fun GoalsScreen(store: HealthApplication.Store, go: (Route) -> Unit) {
                 value = Format.number(profile[ProfileNumber.GOAL_STEPS], locale),
                 icon = R.drawable.ic_footprint,
                 iconTint = steps,
+            )
+        }
+        item {
+            NavRow(
+                label = stringResource(R.string.label_energy),
+                spec = spec,
+                onClick = { go(Route.Number(ProfileNumber.GOAL_ENERGY_KCAL)) },
+                value = Format.kcal(profile.energyGoalKcal * Energy.CAL_PER_KCAL, locale, stringResource(R.string.unit_kcal)),
+                icon = R.drawable.ic_local_fire_department,
+                iconTint = colorResource(R.color.health_energy),
             )
         }
         item {
