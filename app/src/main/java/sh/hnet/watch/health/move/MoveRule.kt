@@ -1,6 +1,7 @@
 package sh.hnet.watch.health.move
 
 import sh.hnet.watch.health.data.Recorder
+import sh.hnet.watch.health.notice.Night
 import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
 
@@ -16,16 +17,22 @@ object MoveRule {
     /**
      * Whether to remind now: the reminder is [on]; the hour under way doesn't count yet ([hourSteps]); the day's
      * goal of hours isn't reached ([hours] of [hoursGoal]) – whether it still can be today doesn't matter (owner:
-     * what matters most is that people move); the watch is [worn]; and nothing asks for quiet ([undisturbed]: no
-     * "Nie przeszkadzać", which is also what a bedtime is on this watch).
+     * what matters most is that people move); the watch is [worn]; and nothing asks for quiet – [undisturbed]: no
+     * "Nie przeszkadzać", which is also what a bedtime is on this watch; [night]: it isn't the night Zdrowie keeps
+     * quiet in.
      */
-    fun remind(on: Boolean, hourSteps: Int, hours: Int, hoursGoal: Int, worn: Boolean, undisturbed: Boolean): Boolean =
-        on && worn && undisturbed && hourSteps < Recorder.MOVE_STEPS && hours < hoursGoal
+    fun remind(on: Boolean, hourSteps: Int, hours: Int, hoursGoal: Int, worn: Boolean, undisturbed: Boolean, night: Boolean): Boolean =
+        on && worn && undisturbed && !night && hourSteps < Recorder.MOVE_STEPS && hours < hoursGoal
 
-    /** The next time it is ten to the hour, after [now], by the watch's own clock. */
-    fun nextReminder(now: ZonedDateTime): ZonedDateTime {
+    /**
+     * The next time it is ten to the hour, after [now], by the watch's own clock – with [quietNights] the next
+     * outside the night: the watch isn't woken for a reminder that can't come.
+     */
+    fun nextReminder(now: ZonedDateTime, quietNights: Boolean = false): ZonedDateTime {
         val thisHour = now.truncatedTo(ChronoUnit.HOURS).plusMinutes(AT_MINUTE.toLong())
-        return if (thisHour.isAfter(now)) thisHour else thisHour.plusHours(1)
+        var next = if (thisHour.isAfter(now)) thisHour else thisHour.plusHours(1)
+        while (quietNights && Night.at(next.toLocalTime())) next = next.plusHours(1)
+        return next
     }
 
     /**

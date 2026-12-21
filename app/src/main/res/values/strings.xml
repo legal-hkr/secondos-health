@@ -95,4 +95,8 @@
     <string name="label_move_reminder">Move reminder</string>
     <string name="desc_move_reminder">10 min before an hour ends without movement</string>
     <string name="channel_move_reminders">Move reminders</string>
+
+    <!-- Not in the handoff (owner, 21 Dec 2026, his own words): the switch that keeps Zdrowie quiet at night; the night's hours stand under it -->
+    <string name="label_quiet_nights">Turn notifications off at night</string>
+    <string name="value_time_range" translatable="false">%1$s–%2$s</string>
 </resources>

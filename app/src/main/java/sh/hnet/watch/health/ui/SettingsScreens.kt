@@ -25,6 +25,7 @@ import sh.hnet.watch.health.HealthApplication
 import sh.hnet.watch.health.R
 import sh.hnet.watch.health.Route
 import sh.hnet.watch.health.data.Energy
+import sh.hnet.watch.health.notice.Night
 import sh.hnet.watch.health.profile.ProfileNumber
 import sh.hnet.watch.health.profile.ProfileValues
 import sh.hnet.watch.health.profile.StrideMode
@@ -85,6 +86,17 @@ fun SettingsScreen(app: HealthApplication, store: HealthApplication.Store, sendi
             )
         }
         item { SwitchRow(stringResource(R.string.label_goal_congrats), profile.congratulations, { on -> app.scope.launch { store.profile.setCongratulations(on) } }, spec) }
+        // Not in the design (owner, 21 Dec 2026): neither of the two at night, for whoever wears the watch then. The
+        // night's hours stand under the name, written as the watch writes its time
+        item {
+            SwitchRow(
+                stringResource(R.string.label_quiet_nights),
+                profile.quietNights,
+                { on -> app.scope.launch { store.profile.setQuietNights(on) } },
+                spec,
+                value = stringResource(R.string.value_time_range, Format.time(context, Night.FROM), Format.time(context, Night.UNTIL)),
+            )
+        }
         // What went to the phone, and the way to the switch that lets it (Settings › Telefon › "Dane o zdrowiu")
         item { NavRow(stringResource(R.string.label_phone), spec, onClick = { openPhoneSettings(context) }, value = phone, icon = R.drawable.ic_smartphone) }
         item {

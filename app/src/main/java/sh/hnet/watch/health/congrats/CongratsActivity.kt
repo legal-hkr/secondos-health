@@ -73,6 +73,9 @@ class CongratsActivity : ComponentActivity() {
     private var goals by mutableStateOf(CongratsGoals(0, 0, 0))
     private var at = 0L
 
+    /** No card in place of a moment that couldn't be shown: it is the night Zdrowie keeps quiet in. */
+    private var quiet = false
+
     /** It has been in front: someone may have seen it. */
     private var seen = false
 
@@ -87,7 +90,7 @@ class CongratsActivity : ComponentActivity() {
         }
         // The start may have waited its turn while the screen went off
         if (!congratulator.onScreen()) {
-            congratulator.card(moments.last(), goals, at)
+            if (!quiet) congratulator.card(moments.last(), goals, at)
             finish()
             return
         }
@@ -108,7 +111,7 @@ class CongratsActivity : ComponentActivity() {
 
     override fun onStop() {
         if (!isFinishing) {
-            if (!seen && moments.isNotEmpty()) congratulator.card(moments.last(), goals, at)
+            if (!seen && !quiet && moments.isNotEmpty()) congratulator.card(moments.last(), goals, at)
             finish()
         }
         super.onStop()
@@ -121,6 +124,7 @@ class CongratsActivity : ComponentActivity() {
         moments = moments + named
         goals = CongratsGoals(intent.getIntExtra(STEPS, 0), intent.getIntExtra(ENERGY, 0), intent.getIntExtra(HOURS, 0))
         at = intent.getLongExtra(AT, System.currentTimeMillis())
+        quiet = intent.getBooleanExtra(QUIET, false)
         return true
     }
 
@@ -130,14 +134,16 @@ class CongratsActivity : ComponentActivity() {
         private const val ENERGY = "energy"
         private const val HOURS = "hours"
         private const val AT = "at"
+        private const val QUIET = "quiet"
 
-        /** [at]: when the goals were reached, for the card this becomes if it can't be shown. */
-        fun intent(context: Context, moments: List<Congrats.Moment>, goals: CongratsGoals, at: Long): Intent = Intent(context, CongratsActivity::class.java)
+        /** [at]: when the goals were reached, for the card this becomes if it can't be shown – unless it is to stay [quiet]. */
+        fun intent(context: Context, moments: List<Congrats.Moment>, goals: CongratsGoals, at: Long, quiet: Boolean): Intent = Intent(context, CongratsActivity::class.java)
             .putExtra(MOMENTS, IntArray(moments.size) { moments[it].ordinal })
             .putExtra(STEPS, goals.steps)
             .putExtra(ENERGY, goals.energyKcal)
             .putExtra(HOURS, goals.hours)
             .putExtra(AT, at)
+            .putExtra(QUIET, quiet)
     }
 }
 

@@ -39,17 +39,21 @@ class Congratulator(private val context: Context) {
     private val notifications = context.getSystemService(NotificationManager::class.java)
 
     /**
-     * [moments] for goals a day has just reached – the day had [goals] –, reached at [at] (ms since the epoch). False
-     * when nothing was told: there was nothing to tell.
+     * [moments] for goals a day has just reached – the day had [goals] –, reached at [at] (ms since the epoch).
+     * [quiet]: it is the night Zdrowie keeps quiet in ([Night]) – the moment is still shown to whoever looks at the
+     * watch, but no notification is posted: nothing stirs, and nothing waits for the morning. False when nothing was
+     * told: there was nothing to tell, or it was kept quiet.
      */
-    fun congratulate(moments: List<Congrats.Moment>, goals: CongratsGoals, at: Long): Boolean {
+    fun congratulate(moments: List<Congrats.Moment>, goals: CongratsGoals, at: Long, quiet: Boolean): Boolean {
         if (moments.isEmpty()) return false
         if (onScreen()) {
             withdraw()
-            context.startActivity(CongratsActivity.intent(context, moments, goals, at).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } else {
+            context.startActivity(CongratsActivity.intent(context, moments, goals, at, quiet).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } else if (!quiet) {
             // The last of them: the card says where the day has got to
             card(moments.last(), goals, at)
+        } else {
+            return false
         }
         return true
     }

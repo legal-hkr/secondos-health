@@ -1,5 +1,6 @@
 package sh.hnet.watch.health.ui
 
+import android.content.Context
 import android.icu.text.MeasureFormat
 import android.icu.text.NumberFormat
 import android.icu.util.LocaleData
@@ -9,8 +10,11 @@ import android.icu.util.ULocale
 import android.text.format.DateFormat
 import sh.hnet.watch.health.data.Energy
 import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
+import java.util.Date
 import java.util.Locale
 
 /**
@@ -60,6 +64,10 @@ object Format {
 
     /** The letter of [day]'s day of the week ("P", "M"), as the family's calendars write it where there is no room for more: seven of them stand under seven bars. */
     fun weekday(day: Long, locale: Locale): String = LocalDate.ofEpochDay(day).dayOfWeek.getDisplayName(TextStyle.NARROW_STANDALONE, locale)
+
+    /** [time] of the day as the watch writes its time, by the user's choice of 12 or 24 hours: "22:00", "10:00 PM". */
+    fun time(context: Context, time: LocalTime): String =
+        DateFormat.getTimeFormat(context).format(Date.from(time.atDate(LocalDate.now()).atZone(ZoneId.systemDefault()).toInstant()))
 
     /** An energy of [calories] in whole kilocalories with its [unit], the two never parted: "210 kcal". */
     fun kcal(calories: Long, locale: Locale, unit: String): String = number(Energy.kcal(calories), locale) + NO_BREAK + unit

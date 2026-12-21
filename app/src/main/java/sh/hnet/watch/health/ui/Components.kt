@@ -215,7 +215,8 @@ fun TransformingLazyColumnItemScope.SwitchRow(label: String, checked: Boolean, o
         transformation = SurfaceTransformation(spec),
         // What the switch does, where its name doesn't say it all: as many lines as it takes (design board HN12)
         secondaryLabel = value?.let { { Text(it, maxLines = 3, overflow = TextOverflow.Ellipsis) } },
-        label = { Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        // Three lines for the name too: beside the switch "Wyłącz powiadomienia w nocy" takes them
+        label = { Text(label, maxLines = 3, overflow = TextOverflow.Ellipsis) },
     )
 }
 

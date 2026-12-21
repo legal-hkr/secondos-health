@@ -3,6 +3,8 @@ package sh.hnet.watch.health
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import sh.hnet.watch.health.move.MoveRule
+import sh.hnet.watch.health.notice.Night
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
@@ -11,8 +13,8 @@ class MoveRuleTest {
     private fun at(time: String, zone: ZoneId = warsaw) = ZonedDateTime.of(java.time.LocalDateTime.parse(time), zone)
 
     /** As [MoveRule.remind], everything in favour unless said otherwise: 100 steps this hour, 4 hours of 10. */
-    private fun remind(on: Boolean = true, hourSteps: Int = 100, hours: Int = 4, hoursGoal: Int = 10, worn: Boolean = true, undisturbed: Boolean = true) =
-        MoveRule.remind(on, hourSteps, hours, hoursGoal, worn, undisturbed)
+    private fun remind(on: Boolean = true, hourSteps: Int = 100, hours: Int = 4, hoursGoal: Int = 10, worn: Boolean = true, undisturbed: Boolean = true, night: Boolean = false) =
+        MoveRule.remind(on, hourSteps, hours, hoursGoal, worn, undisturbed, night)
 
     @Test fun anHourThatDoesNotCountYetIsRemindedOf() {
         assertEquals(true, remind())
@@ -37,6 +39,30 @@ class MoveRuleTest {
         assertEquals(false, remind(worn = false))
         // "Nie przeszkadzać", which a bedtime is too
         assertEquals(false, remind(undisturbed = false))
+        // The night Zdrowie keeps quiet in
+        assertEquals(false, remind(night = true))
+    }
+
+    @Test fun noAlarmIsSetForAReminderTheNightHoldsBack() {
+        // After the day's last reminder the next is the morning's first
+        assertEquals(at("2026-12-22T08:50:00"), MoveRule.nextReminder(at("2026-12-21T21:50:00"), quietNights = true))
+        assertEquals(at("2026-12-22T08:50:00"), MoveRule.nextReminder(at("2026-12-22T03:10:00"), quietNights = true))
+        assertEquals(at("2026-12-21T21:50:00"), MoveRule.nextReminder(at("2026-12-21T21:10:00"), quietNights = true))
+        // The nights not kept quiet: every hour's
+        assertEquals(at("2026-12-21T22:50:00"), MoveRule.nextReminder(at("2026-12-21T21:50:00"), quietNights = false))
+    }
+
+    @Test fun theNightIsFromTenToEight() {
+        // The last reminder of the day is the one at 21:50, the first the one at 8:50
+        assertEquals(false, Night.at(LocalTime.of(21, 50)))
+        assertEquals(true, Night.at(LocalTime.of(22, 0)))
+        assertEquals(true, Night.at(LocalTime.of(22, 50)))
+        assertEquals(true, Night.at(LocalTime.of(0, 0)))
+        assertEquals(true, Night.at(LocalTime.of(3, 30)))
+        assertEquals(true, Night.at(LocalTime.of(7, 59, 59)))
+        assertEquals(false, Night.at(LocalTime.of(8, 0)))
+        assertEquals(false, Night.at(LocalTime.of(8, 50)))
+        assertEquals(false, Night.at(LocalTime.NOON))
     }
 
     @Test fun theReminderComesAtTenToTheHour() {

@@ -10,6 +10,7 @@ import android.os.SystemClock
 import android.os.UserManager
 import android.util.Log
 import androidx.core.content.ContextCompat
+import java.time.LocalTime
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -39,6 +40,7 @@ import sh.hnet.watch.health.data.Recorder
 import sh.hnet.watch.health.data.StepDao
 import sh.hnet.watch.health.move.MoveReminder
 import sh.hnet.watch.health.move.Wrist
+import sh.hnet.watch.health.notice.Night
 import sh.hnet.watch.health.congrats.CongratsGoals
 import sh.hnet.watch.health.congrats.Congratulator
 import sh.hnet.watch.health.profile.Profile
@@ -366,7 +368,7 @@ class HealthApplication : Application() {
                 try {
                     val at = minutes.filter { Recorder.dayOf(it.minute, zone) == today }.maxOf { it.minute } * StepLedger.MINUTE_MS
                     val moments = Congrats.moments(Congrats.due(earned))
-                    val told = congratulator.congratulate(moments, CongratsGoals(earned), at)
+                    val told = congratulator.congratulate(moments, CongratsGoals(earned), at, quiet = profile.quietNights && Night.at(LocalTime.now(zone)))
                     // The day's goal of hours – alone, or as the last of the three – is what a reminded hour's own
                     // congratulation gives way to
                     goalTold = told && (Congrats.Moment.MOVE in moments || Congrats.Moment.ALL in moments)

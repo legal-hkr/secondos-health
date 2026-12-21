@@ -95,4 +95,7 @@
     <string name="label_move_reminder">Przypomnienie o ruchu</string>
     <string name="desc_move_reminder">10 min przed końcem godziny bez ruchu</string>
     <string name="channel_move_reminders">Przypomnienia o ruchu</string>
+
+    <!-- Not in the handoff (owner, 21 Dec 2026, his own words): the switch that keeps Zdrowie quiet at night; the night's hours stand under it -->
+    <string name="label_quiet_nights">Wyłącz powiadomienia w nocy</string>
 </resources>

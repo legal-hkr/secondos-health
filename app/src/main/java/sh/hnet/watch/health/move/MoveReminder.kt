@@ -24,6 +24,7 @@ import sh.hnet.watch.health.HealthActivity
 import sh.hnet.watch.health.HealthApplication
 import sh.hnet.watch.health.R
 import sh.hnet.watch.health.data.Recorder
+import sh.hnet.watch.health.notice.Night
 import sh.hnet.watch.health.notice.Notices
 import sh.hnet.watch.health.profile.ProfileNumber
 import java.time.ZonedDateTime
@@ -92,8 +93,9 @@ class MoveReminder(private val app: HealthApplication, private val store: Health
                 }
                 schedule()
             }
-            // Turned off: what it shows goes with it. Turned on: from the next ten to the hour
-            store.values.map { it.moveReminder }.distinctUntilChanged().drop(1).collect { on ->
+            // Turned off: what it shows goes with it. Turned on: from the next ten to the hour. The nights' switch
+            // changes which ten to the hour is the next one an alarm is set for
+            store.values.map { it.moveReminder to it.quietNights }.distinctUntilChanged().drop(1).collect { (on, _) ->
                 mutex.withLock {
                     if (!on) clear()
                     schedule()
@@ -145,22 +147,23 @@ class MoveReminder(private val app: HealthApplication, private val store: Health
         decided = hour
         val profile = store.values.value
         // Whether a reminder could come at all, whatever was walked: if not, the counter isn't even asked for its steps
-        if (!wanted(profile, hourSteps = 0, hours = 0, hoursGoal = 1)) return
+        if (!wanted(profile, now, hourSteps = 0, hours = 0, hoursGoal = 1)) return
         app.settle()
         val day = store.database.steps().day(Recorder.dayOf(hour, now.zone))
-        if (!wanted(profile, steps(hour, now.zone), day?.hours ?: 0, day?.hoursGoal ?: profile[ProfileNumber.GOAL_HOURS])) return
+        if (!wanted(profile, now, steps(hour, now.zone), day?.hours ?: 0, day?.hoursGoal ?: profile[ProfileNumber.GOAL_HOURS])) return
         remind(now)
         reminded = hour
     }
 
     /** [MoveRule.remind] with what the watch knows of itself this moment. */
-    private fun wanted(profile: ProfileValues, hourSteps: Int, hours: Int, hoursGoal: Int): Boolean = MoveRule.remind(
+    private fun wanted(profile: ProfileValues, now: ZonedDateTime, hourSteps: Int, hours: Int, hoursGoal: Int): Boolean = MoveRule.remind(
         on = profile.moveReminder,
         hourSteps = hourSteps,
         hours = hours,
         hoursGoal = hoursGoal,
         worn = wrist.worn,
         undisturbed = notifications.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALL,
+        night = profile.quietNights && Night.at(now.toLocalTime()),
     )
 
     /**
@@ -220,7 +223,7 @@ class MoveReminder(private val app: HealthApplication, private val store: Health
         alarms.cancel(alarm)
         if (!store.values.value.moveReminder) return
         val now = ZonedDateTime.now()
-        val at = if (reminded != null) MoveRule.nextLook(now) else MoveRule.nextReminder(now)
+        val at = if (reminded != null) MoveRule.nextLook(now) else MoveRule.nextReminder(now, store.values.value.quietNights)
         // At that moment also while the system idles: a reminder that comes late is none. From Android 12 on the
         // exact moment takes a permission that can be taken away: without it, as near to it as the system allows
         val time = maxOf(at.toInstant().toEpochMilli(), System.currentTimeMillis() + AHEAD_MS)

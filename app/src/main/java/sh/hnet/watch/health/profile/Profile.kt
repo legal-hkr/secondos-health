@@ -79,6 +79,9 @@ object Sex {
 /** The switch of the automatic step calibration (owner's D97: on by default; it works only while Location is on). */
 const val AUTO_CALIBRATION_KEY = "health_auto_calibration"
 
+/** Whether Zdrowie keeps quiet at night – no reminders, no notifications of goals reached ([sh.hnet.watch.health.notice.Night]; owner, 21 Dec 2026). On unless turned off. */
+const val QUIET_NIGHTS_KEY = "health_quiet_nights"
+
 /** Whether the move reminder comes at ten to an hour that doesn't count yet, and with it the congratulation on the hour that then does (design SPEC §3.4a). On unless turned off. */
 const val MOVE_REMINDER_KEY = "health_move_reminder"
 
@@ -105,6 +108,8 @@ data class ProfileValues(
     val congratulations: Boolean,
     /** Whether the move reminder comes, and the hour's congratulation after it. */
     val moveReminder: Boolean,
+    /** Whether nothing is told at night. */
+    val quietNights: Boolean,
     /**
      * The step length measured with GPS, in millimetres – the median of the last few measurements –, and the day of
      * the last of them (days since 1970, the watch's zone); 0 before any.
@@ -191,6 +196,7 @@ class Profile(private val context: Context) {
             autoCalibration = prefs[AUTO_CALIBRATION] ?: true,
             congratulations = prefs[CONGRATULATIONS] ?: true,
             moveReminder = prefs[MOVE_REMINDER] ?: true,
+            quietNights = prefs[QUIET_NIGHTS] ?: true,
             measuredStrideMm = prefs[MEASURED_STRIDE] ?: 0,
             measuredStrideDay = prefs[MEASURED_STRIDE_DAY] ?: 0,
             measurements = measurements(prefs[MEASURED_STRIDES]).size,
@@ -263,6 +269,11 @@ class Profile(private val context: Context) {
         context.profileStore.edit { it[CONGRATULATIONS] = on }
     }
 
+    /** Quiet at night, on or off. */
+    suspend fun setQuietNights(on: Boolean) {
+        context.profileStore.edit { it[QUIET_NIGHTS] = on }
+    }
+
     /** The move reminder and its hour's congratulation, on or off. */
     suspend fun setMoveReminder(on: Boolean) {
         context.profileStore.edit { it[MOVE_REMINDER] = on }
@@ -279,6 +290,7 @@ class Profile(private val context: Context) {
         val AUTO_CALIBRATION = booleanPreferencesKey(AUTO_CALIBRATION_KEY)
         val CONGRATULATIONS = booleanPreferencesKey(CONGRATULATIONS_KEY)
         val MOVE_REMINDER = booleanPreferencesKey(MOVE_REMINDER_KEY)
+        val QUIET_NIGHTS = booleanPreferencesKey(QUIET_NIGHTS_KEY)
         val MEASURED_STRIDE = intPreferencesKey("measured_stride_mm")
         val MEASURED_STRIDE_DAY = longPreferencesKey("measured_stride_day")
 

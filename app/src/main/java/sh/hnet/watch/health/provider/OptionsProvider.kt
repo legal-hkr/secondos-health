@@ -11,6 +11,7 @@ import sh.hnet.watch.health.HealthApplication
 import sh.hnet.watch.health.profile.AUTO_CALIBRATION_KEY
 import sh.hnet.watch.health.profile.CONGRATULATIONS_KEY
 import sh.hnet.watch.health.profile.MOVE_REMINDER_KEY
+import sh.hnet.watch.health.profile.QUIET_NIGHTS_KEY
 import sh.hnet.watch.health.profile.ProfileNumber
 import sh.hnet.watch.health.profile.Sex
 
@@ -21,7 +22,7 @@ import sh.hnet.watch.health.profile.Sex
  *
  * - [METHOD_GET]: every option, a [Bundle] each in [EXTRA_OPTIONS] with its [KEY] and its value – a [NUMBER] (0: not
  *   said), the [STRING] of the biological sex with the [STRINGS] it may be, the [BOOL] of the automatic calibration,
- *   of the congratulations and of the move reminder;
+ *   of the congratulations, of the move reminder and of the quiet nights;
  * - [METHOD_SET]: the option named by the argument takes the value in the extras, if it is one it takes;
  * - [METHOD_WATCH]: what tells that an option changed – [URI], which the bridge follows anyway.
  *
@@ -66,6 +67,10 @@ class OptionsProvider : ContentProvider() {
                     putString(KEY, MOVE_REMINDER_KEY)
                     putBoolean(BOOL, values.moveReminder)
                 }
+                options += Bundle().apply {
+                    putString(KEY, QUIET_NIGHTS_KEY)
+                    putBoolean(BOOL, values.quietNights)
+                }
                 Bundle().apply { putParcelableArrayList(EXTRA_OPTIONS, options) }
             }
             METHOD_SET -> {
@@ -87,6 +92,12 @@ class OptionsProvider : ContentProvider() {
                         }
                         MOVE_REMINDER_KEY -> if (extras.containsKey(BOOL)) {
                             profile.setMoveReminder(extras.getBoolean(BOOL))
+                            true
+                        } else {
+                            false
+                        }
+                        QUIET_NIGHTS_KEY -> if (extras.containsKey(BOOL)) {
+                            profile.setQuietNights(extras.getBoolean(BOOL))
                             true
                         } else {
                             false
