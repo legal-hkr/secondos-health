@@ -91,7 +91,7 @@ fun HealthNav(navigation: Navigation, app: HealthApplication, onFinish: () -> Un
                 // The first screen closes Zdrowie itself, from the screen's edge: its pages have the swipe everywhere else
                 entry<Route.Day> {
                     // Everything deleted: Zdrowie opens on its empty day (SPEC §7.1), at the picture, the lists at their tops
-                    DayScreen(pages, starts, today, heart, moment.hour, app, store, sending, ::go, onForgotten = navigation::startAnew, onFinish = onFinish)
+                    DayScreen(pages, starts, today, heart, app, store, sending, ::go, onForgotten = navigation::startAnew, onFinish = onFinish)
                 }
                 entry<Route.Of> { route ->
                     // Only the energy's screen follows the minute: its total grows with the day

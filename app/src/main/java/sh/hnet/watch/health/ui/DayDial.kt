@@ -51,10 +51,10 @@ import kotlin.math.sin
  * The day's picture (design SPEC §3.1, board HN01; revision 4): the day as a dial whose parts fill toward their goals
  * and close when they are reached. On the edge the hours on the move: as many segments as the goal has hours, filled
  * in order from the top, one for each hour on the move – when they happened is on "W ruchu"'s own screen. The hour
- * of the clock under way, until it is one on the move, fills the next segment in a darker shade by its minutes on
- * the move. On the left the steps toward their goal, filling upward from their icon; on the right the active energy
- * toward its goal, filling downward from its; in the middle the steps and, under them, the energy and the hours on
- * the move. A goal reached closes its arc and puts its icon in a circle of the goal's color.
+ * under way shows only once it counts (owner, 22 Dec 2026; the design had it grow in a darker shade). On the left the
+ * steps toward their goal, filling upward from their icon; on the right the active energy toward its goal, filling
+ * downward from its; in the middle the steps and, under them, the energy and the hours on the move. A goal reached
+ * closes its arc and puts its icon in a circle of the goal's color.
  *
  * Built from Wear's own indicators laid over each other; only the icon at the arc's start is placed here. Their
  * lambdas must read state: the indicators follow what a lambda reads, not the lambda itself (review).
@@ -63,7 +63,6 @@ import kotlin.math.sin
  * @param energyProgress The active energy as a part of its goal, 0 to 1
  * @param segments The hours on the move the day is to have
  * @param hours The hours on the move the day has; more than [segments] leave the ring closed
- * @param onTheWay How far the hour under way is on its way to being one on the move, 0 to 1
  * @param bloom All three goals are reached (SPEC §3.1): a shape of twelve waves lies behind the middle for the rest
  *   of the day – grown in where that comes true while the dial is shown
  * @param middle What stands in the middle: the day's numbers ([DayNumbers]), or what is said when the last goal is
@@ -75,7 +74,6 @@ fun DayDial(
     energyProgress: Float,
     segments: Int,
     hours: Int,
-    onTheWay: Float,
     description: String,
     modifier: Modifier = Modifier,
     bloom: Boolean = false,
@@ -85,35 +83,19 @@ fun DayDial(
     val move = colorResource(R.color.health_move)
     val track = MaterialTheme.colorScheme.surfaceContainerHigh
     val count = segments.coerceAtLeast(1)
-    // The hour under way reaches into the segment after the last one on the move. Nothing at all while nothing is on
-    // its way: a fraction that stands for whole segments comes back from Wear's own arithmetic a hair over for some
-    // counts (7 of 13), and the next segment gets a dot (review)
-    val coming by rememberUpdatedState(if (onTheWay > 0f && hours < count) (hours + onTheWay.coerceAtMost(1f)) / count else 0f)
     // One for as long as the same hours are lit: the ring plays its filling again for every new one
     val lit = remember(hours) { { segment: Int -> segment < hours } }
     Box(modifier.clearAndSetSemantics { contentDescription = description }, contentAlignment = Alignment.Center) {
         // A ring of another count is another ring: it doesn't slide there from this one's filling (review)
         key(count) {
-            // The edge, in two layers of the same segments. Under: the track, and on it the hour under way in the
-            // darker shade. Over it: the hours on the move, segment by segment, each wholly on or off
-            SegmentedCircularProgressIndicator(
-                segmentCount = count,
-                progress = { coming },
-                modifier = Modifier.fillMaxSize().padding(RING_INSET),
-                // Wear counts its angles from three o'clock: the top is 270°
-                startAngle = TOP,
-                endAngle = TOP,
-                colors = ProgressIndicatorDefaults.colors(indicatorColor = colorResource(R.color.health_move_pending), trackColor = track),
-                strokeWidth = RING,
-                gapSize = RING_GAP,
-            )
+            // The edge: segment by segment, each wholly on or off. Wear counts its angles from three o'clock: the top is 270°
             SegmentedCircularProgressIndicator(
                 segmentCount = count,
                 segmentValue = lit,
                 modifier = Modifier.fillMaxSize().padding(RING_INSET),
                 startAngle = TOP,
                 endAngle = TOP,
-                colors = ProgressIndicatorDefaults.colors(indicatorColor = move, trackColor = Color.Transparent),
+                colors = ProgressIndicatorDefaults.colors(indicatorColor = move, trackColor = track),
                 strokeWidth = RING,
                 gapSize = RING_GAP,
             )

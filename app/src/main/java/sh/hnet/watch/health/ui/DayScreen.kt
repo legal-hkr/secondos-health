@@ -61,8 +61,7 @@ import sh.hnet.watch.health.data.Energy
  *
  * [pages]: which page is shown, kept by the navigation – a new state, at the picture, whenever Zdrowie starts anew
  * (opened again, or everything deleted). [starts]: how often it has: the pages are new ones after each, their lists
- * at the top again. [hour]: the hour of the clock it is; not the minute, which would have the screen worked out anew
- * every minute.
+ * at the top again.
  */
 @Composable
 fun DayScreen(
@@ -70,7 +69,6 @@ fun DayScreen(
     starts: Int,
     today: Today,
     heart: HeartShown,
-    hour: Int,
     app: HealthApplication,
     store: HealthApplication.Store,
     sending: Boolean?,
@@ -95,7 +93,7 @@ fun DayScreen(
         ) { page ->
             AnimatedPage(pageIndex = page, pagerState = pages) {
                 when (page) {
-                    PAGE_PICTURE -> PicturePage(today, hour)
+                    PAGE_PICTURE -> PicturePage(today)
                     PAGE_MEASURES -> MeasuresPage(today, heart, go)
                     else -> SettingsScreen(app, store, sending, go, onForgotten)
                 }
@@ -134,7 +132,7 @@ private val EVERY_GESTURE = object : GestureInclusion {
 
 /** The day's picture filling the screen (design SPEC §3.1): the app's face, so without the time. */
 @Composable
-private fun PicturePage(today: Today, hour: Int) {
+private fun PicturePage(today: Today) {
     val locale = LocalConfiguration.current.locales[0]
     val steps = Format.number(today.steps, locale)
     val energy = Format.number(Energy.kcal(today.energy), locale)
@@ -146,7 +144,6 @@ private fun PicturePage(today: Today, hour: Int) {
                 energyProgress = if (today.energyGoal > 0) today.energy.toFloat() / (today.energyGoal * Energy.CAL_PER_KCAL) else 0f,
                 segments = today.hoursGoal,
                 hours = today.hours.size,
-                onTheWay = today.onTheWay(hour),
                 description = stringResource(
                     R.string.cd_day_dial,
                     steps,

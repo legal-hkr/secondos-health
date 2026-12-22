@@ -70,18 +70,6 @@ class RecorderTest {
         assertEquals(2699, steps.sum())
     }
 
-    @Test fun anHourIsOnItsWayWithEveryStepUntilItIsOnTheMove() {
-        val steps = List(24) { if (it == 9) 250 else if (it == 10) 200 else if (it == 11) 1 else if (it == 12) 900 else 0 }
-        // Four fifths of the steps it takes; one step; none
-        assertEquals(0.8f, Recorder.onTheWay(steps, 10), 0.0001f)
-        assertEquals(0.004f, Recorder.onTheWay(steps, 11), 0.0001f)
-        assertEquals(0f, Recorder.onTheWay(steps, 13), 0f)
-        // An hour that is one on the move already is on its way nowhere, however many steps it has
-        assertEquals(0f, Recorder.onTheWay(steps, 9), 0f)
-        assertEquals(0f, Recorder.onTheWay(steps, 12), 0f)
-        assertEquals(0f, Recorder.onTheWay(emptyList(), 9), 0f)
-    }
-
     @Test fun aRunOfDaysCountsTheDaysThatMovedEnough() {
         val today = LocalDate.parse("2026-12-20").toEpochDay()
         val days = listOf(

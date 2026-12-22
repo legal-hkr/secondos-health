@@ -89,13 +89,6 @@ object Recorder {
         return steps.asList()
     }
 
-    /**
-     * How far the hour of the clock [hour] is on its way to being one on the move, 0 to 1: its [steps] (as
-     * [stepsByHour] gives them) out of those it takes – every step shows. 0 once it is one: nothing is on its way
-     * then until the next hour begins.
-     */
-    fun onTheWay(steps: List<Int>, hour: Int): Float = steps.getOrElse(hour) { 0 }.let { if (it >= MOVE_STEPS) 0f else it.coerceAtLeast(0).toFloat() / MOVE_STEPS }
-
     const val MOVE_STEPS = 250
 
     /** The hours on the move a day is to have, unless another goal is chosen (design SPEC §3.5). */

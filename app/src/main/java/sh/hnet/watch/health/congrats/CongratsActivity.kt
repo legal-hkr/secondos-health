@@ -325,7 +325,6 @@ private fun AllReached(goals: CongratsGoals) {
         energyProgress = 1f,
         segments = goals.hours,
         hours = goals.hours,
-        onTheWay = 0f,
         description = said,
         modifier = Modifier.size(DIAL).semantics { liveRegion = LiveRegionMode.Polite },
         bloom = bloom,
