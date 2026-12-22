@@ -115,6 +115,8 @@ object HeartRule {
             lowestAt = low.lowestAt,
             highest = high.highest,
             highestAt = high.highestAt,
+            // What the phone has stays what it has: another resting rate now is told by the two being different
+            sentResting = had.sentResting,
         )
     }
 

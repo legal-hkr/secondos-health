@@ -98,6 +98,10 @@ class HeartRuleTest {
         assertEquals(110 to 600L, day.highest to day.highestAt)
         // Nothing sure among the new ones: the day stays as it was
         assertEquals(had, HeartRule.day(7, listOf(Heart(700, 40, true, steady = false)), had))
+        // What the phone has of the day isn't changed by a measurement: a lower resting rate then differs from it
+        val sent = had.copy(sentResting = 52)
+        val lower = HeartRule.day(7, listOf(Heart(800, 40, true), Heart(900, 41, true), Heart(950, 42, true)), sent)!!
+        assertEquals(41 to 52, lower.resting to lower.sentResting)
     }
 
     @Test fun tooFewAtRestGiveNoRestingHeartRate() {

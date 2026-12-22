@@ -91,28 +91,44 @@ object Kinds {
     /** Active energy. */
     const val ENERGY = 2
 
+    /** The heart rate: its measurements, and the days' resting one. */
+    const val HEART = 4
+
+    /** The kinds a quarter of an hour is made of: it goes whole, or not at all. */
+    const val OF_QUARTERS = STEPS or ENERGY
+
     /**
-     * Whether a phone that takes [asked] takes a kind it didn't when it [had] what it has: everything kept is its to
-     * get again then – what it has of the quarters lacks that kind. One that takes less than before lacks nothing.
+     * The kinds a phone that takes [asked] didn't take when it [had] what it has: what is kept of those is its to get
+     * again – the quarters lack the kind, or it has nothing of it. One that takes less than before lacks nothing.
      */
-    fun adds(asked: Int, had: Int): Boolean = asked and had.inv() != 0
+    fun added(asked: Int, had: Int): Int = asked and had.inv()
 }
 
 /**
  * One measurement of the heart rate (LOGIKA §43): when, in seconds since 1970, the beats a minute, and whether it was
  * taken at rest ([still]: no step in the minutes before it). [steady]: the sensor's readings agreed on it; one that
- * isn't was shown to whoever asked for it and doesn't count in the day. Kept as long as the minutes.
+ * isn't was shown to whoever asked for it and doesn't count in the day. [sent]: the phone has it. Kept as long as
+ * the minutes.
  */
 @Entity(tableName = "heart")
-data class Heart(@PrimaryKey val at: Long, val bpm: Int, val still: Boolean, val steady: Boolean = true)
+data class Heart(@PrimaryKey val at: Long, val bpm: Int, val still: Boolean, val steady: Boolean = true, @ColumnInfo(defaultValue = "0") val sent: Boolean = false)
 
 /**
  * What a day's measurements of the heart rate came to: the [resting] one (0: too few taken at rest), the [lowest]
  * and the [highest] with their times (seconds since 1970). The day as the watch's time zone had it when it was
- * written. Kept for good, as the days.
+ * written. [sentResting]: the resting one the phone has of that day (0: none) – another than the day's is the
+ * phone's to get again. Kept for good, as the days.
  */
 @Entity(tableName = "heartday")
-data class HeartDay(@PrimaryKey val day: Long, val resting: Int, val lowest: Int, val lowestAt: Long, val highest: Int, val highestAt: Long)
+data class HeartDay(
+    @PrimaryKey val day: Long,
+    val resting: Int,
+    val lowest: Int,
+    val lowestAt: Long,
+    val highest: Int,
+    val highestAt: Long,
+    @ColumnInfo(defaultValue = "0") val sentResting: Int = 0,
+)
 
 /** A quarter of an hour's steps, distance and active energy, added up from its minutes. */
 data class Quarter(val quarter: Long, val steps: Int, val distance: Long, val energy: Long = 0)
@@ -236,6 +252,28 @@ interface StepDao {
     @Query("DELETE FROM sent WHERE NOT EXISTS (SELECT 1 FROM minute WHERE minute.minute >= sent.quarter AND minute.minute < sent.quarter + 15)")
     suspend fun forgetSentWithoutMinutes()
 
+    // The heart rate for the phone (LOGIKA §51): what it hasn't got of the measurements the readings agreed on, and
+    // of the days' resting rates; [from]: the first minute still kept, [after]: the day that lies in. Up to now –
+    // [until], a minute, and [today]: what was written under a clock that ran ahead waits for its time here, instead
+    // of going to a phone that can't write it, again and again (review)
+    @Query("SELECT * FROM heart WHERE sent = 0 AND steady = 1 AND at >= :from * 60 AND at < :until * 60 ORDER BY at LIMIT :limit")
+    suspend fun unsentHeart(from: Long, until: Long, limit: Int): List<Heart>
+
+    @Query("SELECT * FROM heartday WHERE day > :after AND day <= :today AND resting > 0 AND resting != sentResting ORDER BY day LIMIT :limit")
+    suspend fun unsentResting(after: Long, today: Long, limit: Int): List<HeartDay>
+
+    @Query("UPDATE heart SET sent = 1 WHERE at IN (:at)")
+    suspend fun setHeartSent(at: List<Long>)
+
+    @Query("UPDATE heartday SET sentResting = :resting WHERE day = :day")
+    suspend fun setRestingSent(day: Long, resting: Int)
+
+    @Query("UPDATE heart SET sent = 0 WHERE sent != 0")
+    suspend fun forgetHeartSent()
+
+    @Query("UPDATE heartday SET sentResting = 0 WHERE sentResting != 0")
+    suspend fun forgetRestingSent()
+
     @Query("SELECT * FROM sync WHERE id = 0")
     suspend fun sync(): Sync?
 
@@ -243,19 +281,22 @@ interface StepDao {
     suspend fun forgetSync()
 
     /**
-     * The quarters are asked for by [phone], which takes [kinds] of data. Another phone than the one that took the
-     * last has taken nothing: it gets everything kept (owner's D117), and "Przesłano" starts anew. The same phone
-     * taking a kind it didn't take before gets everything again too: what it has of the quarters lacks that kind.
+     * The data are asked for by [phone], which takes [kinds] of them. Another phone than the one that took the last
+     * has taken nothing: it gets everything kept (owner's D117), and "Przesłano" starts anew. The same phone taking a
+     * kind it didn't take before gets what is kept of that kind – for one of a quarter's kinds the quarters again,
+     * whole; the heart rate brings none of them back (owner: there is more and more to send).
      */
     @Transaction
     suspend fun forPhone(phone: String, kinds: Int) {
         val sync = sync() ?: return
-        if (sync.phone != phone) {
-            forgetSent()
-            forgetSync()
-        } else if (Kinds.adds(kinds, sync.kinds)) {
-            forgetSent()
+        val another = sync.phone != phone
+        val added = Kinds.added(kinds, sync.kinds)
+        if (another || added and Kinds.OF_QUARTERS != 0) forgetSent()
+        if (another || added and Kinds.HEART != 0) {
+            forgetHeartSent()
+            forgetRestingSent()
         }
+        if (another) forgetSync()
     }
 
     @Query("SELECT * FROM sync WHERE id = 0")
@@ -265,15 +306,19 @@ interface StepDao {
     suspend fun put(sync: Sync)
 
     /**
-     * [phone] has written [taken] down, at [at]: remembered as it was sent – what came since is to be sent again.
+     * [phone] has written [taken] down, at [at], and of the heart rate the measurements of the times in [heart] and
+     * the days with their resting rates in [resting]: remembered as it was sent – what came since is to be sent again.
      * Not of quarters whose minutes are gone meanwhile: everything was deleted while the answer was on its way
-     * (review) – their sums would be steps kept after "Usuń wszystkie dane".
+     * (review) – their sums would be steps kept after "Usuń wszystkie dane". The heart rate's marks are in its own
+     * rows, and gone with them.
      */
     @Transaction
-    suspend fun taken(taken: List<Sent>, at: Long, phone: String, kinds: Int) {
+    suspend fun taken(taken: List<Sent>, heart: List<Long>, resting: Map<Long, Int>, at: Long, phone: String, kinds: Int) {
         forPhone(phone, kinds)
         putSent(taken)
         forgetSentWithoutMinutes()
+        if (heart.isNotEmpty()) setHeartSent(heart)
+        for ((day, bpm) in resting) setRestingSent(day, bpm)
         put(Sync(takenAt = at, phone = phone, kinds = kinds))
     }
 
@@ -492,10 +537,11 @@ private fun markCongratulated(connection: SQLiteConnection) {
 
 // 2: what the phone has taken (sent, sync); 3: a day's hours on the move and their goal; 4: active energy; 5: the goals
 // a day was congratulated for; 6: nothing new to keep – the hours on the move are counted by another rule; 7: the heart
-// rate (heart, heartday); 8: nothing new to keep – fewer steps make an hour on the move
+// rate (heart, heartday); 8: nothing new to keep – fewer steps make an hour on the move; 9: what
+// the phone has of the heart rate
 @Database(
     entities = [Minute::class, Day::class, Ledger::class, Sent::class, Sync::class, Heart::class, HeartDay::class],
-    version = 8,
+    version = 9,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3, spec = HoursOfDays::class),
@@ -504,6 +550,7 @@ private fun markCongratulated(connection: SQLiteConnection) {
         AutoMigration(from = 5, to = 6, spec = HoursBySteps::class),
         AutoMigration(from = 6, to = 7),
         AutoMigration(from = 7, to = 8, spec = HoursBySteps::class),
+        AutoMigration(from = 8, to = 9),
     ],
 )
 abstract class HealthDatabase : RoomDatabase() {

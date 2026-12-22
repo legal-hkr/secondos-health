@@ -64,13 +64,16 @@ class EnergyTest {
         assertEquals(walked, Energy.grown(0, 100, 70_000, 70_000))
     }
 
-    @Test fun aPhoneThatTakesANewKindGetsEverythingAgain() {
+    @Test fun aPhoneThatTakesANewKindGetsWhatIsKeptOfIt() {
         // It took steps and now takes the energy too; or only the energy, and now the steps
-        assertEquals(true, Kinds.adds(Kinds.STEPS or Kinds.ENERGY, Kinds.STEPS))
-        assertEquals(true, Kinds.adds(Kinds.STEPS, Kinds.ENERGY))
+        assertEquals(Kinds.ENERGY, Kinds.added(Kinds.STEPS or Kinds.ENERGY, Kinds.STEPS))
+        assertEquals(Kinds.STEPS, Kinds.added(Kinds.STEPS, Kinds.ENERGY))
+        // The heart rate alone is new: nothing of a quarter's kinds, so that no quarter goes again
+        assertEquals(Kinds.HEART, Kinds.added(Kinds.OF_QUARTERS or Kinds.HEART, Kinds.OF_QUARTERS))
+        assertEquals(0, Kinds.HEART and Kinds.OF_QUARTERS)
         // The same as before, or less: what it has lacks nothing
-        assertEquals(false, Kinds.adds(Kinds.STEPS or Kinds.ENERGY, Kinds.STEPS or Kinds.ENERGY))
-        assertEquals(false, Kinds.adds(Kinds.STEPS, Kinds.STEPS or Kinds.ENERGY))
+        assertEquals(0, Kinds.added(Kinds.STEPS or Kinds.ENERGY, Kinds.STEPS or Kinds.ENERGY))
+        assertEquals(0, Kinds.added(Kinds.STEPS, Kinds.STEPS or Kinds.ENERGY))
     }
 
     @Test fun theGoalNotChosenIsWhatTheStepsGoalUses() {

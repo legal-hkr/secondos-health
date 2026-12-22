@@ -9,6 +9,8 @@ import androidx.core.net.toUri
 import kotlinx.coroutines.runBlocking
 import sh.hnet.watch.health.HealthApplication
 import sh.hnet.watch.health.data.Energy
+import sh.hnet.watch.health.data.Heart
+import sh.hnet.watch.health.data.HeartDay
 import sh.hnet.watch.health.data.Kinds
 import sh.hnet.watch.health.data.Quarter
 import sh.hnet.watch.health.data.Recorder
@@ -28,12 +30,14 @@ import java.time.ZoneId
  *   and the [GOAL_STEPS]; its active [ENERGY] and the [GOAL_ENERGY], in kilocalories.
  * - [METHOD_PENDING] ([LIMIT], [PHONE] and [KINDS] in the extras): the closed quarters of an hour that phone hasn't
  *   taken, or took with other sums, the oldest first – [QUARTERS] (each by its first minute, minutes since 1970 UTC),
- *   [STEPS_OF], [DISTANCES] and [ENERGIES] (calories) side by side, and [MORE] when there are others beyond the
- *   limit. [PHONE] names the phone (a digest of its key, as the bridge gives it): another phone than the last has
+ *   [STEPS_OF], [DISTANCES] and [ENERGIES] (calories) side by side. To a phone that takes the heart rate also the
+ *   measurements it hasn't got – [HEART_AT] (seconds since 1970) and [HEART_BPM] – and the days' resting rates it
+ *   hasn't got as they are now – [RESTING_DAYS] (days since 1970, the watch's own) and [RESTING_OF]. [LIMIT] is for
+ *   each of the three, and [MORE] says that there are others beyond it. [PHONE] names the phone (a digest of its key, as the bridge gives it): another phone than the last has
  *   taken nothing yet. [KINDS]: the kinds of data the phone takes ([Kinds], as bits) – one that takes a kind more
- *   than it did gets everything again.
- * - [METHOD_TAKEN] (the same four arrays, [PHONE] and [KINDS] in the extras): the phone has written those down, as
- *   they were sent. Null when it wasn't recorded.
+ *   than it did gets what is kept of that kind.
+ * - [METHOD_TAKEN] (the same arrays but [HEART_BPM], [PHONE] and [KINDS] in the extras): the phone has written those
+ *   down, as they were sent. Null when it wasn't recorded.
  *
  * A change is told on [URI]. Nothing is said (null) before the watch has been unlocked since its start.
  */
@@ -66,13 +70,21 @@ class HealthProvider : ContentProvider() {
                 val limit = (extras.getInt(LIMIT)).coerceIn(1, MAX_LIMIT)
                 val dao = store.database.steps()
                 dao.forPhone(phone, kinds and ALL_KINDS)
-                val pending = Recorder.pending(closedQuarters(dao), dao.sent(), limit + 1)
+                // A phone that may write the heart rate alone gets no quarters: nothing would come of them (review)
+                val pending = if (kinds and Kinds.OF_QUARTERS != 0) Recorder.pending(closedQuarters(dao), dao.sent(), limit + 1) else emptyList()
+                val wantsHeart = kinds and Kinds.HEART != 0
+                val heart = if (wantsHeart) unsentHeart(dao, limit + 1) else emptyList()
+                val resting = if (wantsHeart) unsentResting(dao, limit + 1) else emptyList()
                 Bundle().apply {
                     putLongArray(QUARTERS, LongArray(minOf(pending.size, limit)) { pending[it].quarter })
                     putIntArray(STEPS_OF, IntArray(minOf(pending.size, limit)) { pending[it].steps })
                     putLongArray(DISTANCES, LongArray(minOf(pending.size, limit)) { pending[it].distance })
                     putLongArray(ENERGIES, LongArray(minOf(pending.size, limit)) { pending[it].energy })
-                    putBoolean(MORE, pending.size > limit)
+                    putLongArray(HEART_AT, LongArray(minOf(heart.size, limit)) { heart[it].at })
+                    putIntArray(HEART_BPM, IntArray(minOf(heart.size, limit)) { heart[it].bpm })
+                    putLongArray(RESTING_DAYS, LongArray(minOf(resting.size, limit)) { resting[it].day })
+                    putIntArray(RESTING_OF, IntArray(minOf(resting.size, limit)) { resting[it].resting })
+                    putBoolean(MORE, pending.size > limit || heart.size > limit || resting.size > limit)
                 }
             }
             METHOD_TAKEN -> runBlocking {
@@ -83,12 +95,17 @@ class HealthProvider : ContentProvider() {
                 val distances = extras.getLongArray(DISTANCES) ?: return@runBlocking null
                 val energies = extras.getLongArray(ENERGIES) ?: return@runBlocking null
                 if (quarters.size > MAX_LIMIT || steps.size != quarters.size || distances.size != quarters.size || energies.size != quarters.size) return@runBlocking null
+                val heart = extras.getLongArray(HEART_AT) ?: return@runBlocking null
+                val restingDays = extras.getLongArray(RESTING_DAYS) ?: return@runBlocking null
+                val resting = extras.getIntArray(RESTING_OF) ?: return@runBlocking null
+                if (heart.size > MAX_LIMIT || restingDays.size > MAX_LIMIT || resting.size != restingDays.size) return@runBlocking null
                 // Only what a quarter can be: its own first minute, and nothing below nothing
                 val taken = quarters.indices
                     .filter { Recorder.quarterOf(quarters[it]) == quarters[it] && steps[it] >= 0 && distances[it] >= 0 && energies[it] >= 0 }
                     .map { Sent(quarters[it], steps[it], distances[it], energies[it]) }
-                if (taken.isNotEmpty()) {
-                    store.database.steps().taken(taken, System.currentTimeMillis(), phone, kinds and ALL_KINDS)
+                if (taken.isNotEmpty() || heart.isNotEmpty() || restingDays.isNotEmpty()) {
+                    val restingOf = restingDays.indices.associate { restingDays[it] to resting[it] }
+                    store.database.steps().taken(taken, heart.asList(), restingOf, System.currentTimeMillis(), phone, kinds and ALL_KINDS)
                     context?.contentResolver?.notifyChange(URI, null)
                 }
                 Bundle()
@@ -131,7 +148,7 @@ class HealthProvider : ContentProvider() {
                 writer.println("Step length in use: ${profile.strideMm} mm (${profile.strideSource}; typed ${profile[ProfileNumber.STRIDE_MM]}, measured ${profile.measuredStrideMm}, height ${profile[ProfileNumber.HEIGHT_CM]} cm)")
                 writer.println("Kept: ${dao.minuteCount()} minutes, ${dao.dayCount()} days")
                 val quarters = closedQuarters(dao)
-                writer.println("For the phone: ${quarters.size} closed quarters, ${Recorder.pending(quarters, dao.sent(), Int.MAX_VALUE).size} of them not taken yet")
+                writer.println("For the phone: ${quarters.size} closed quarters, ${Recorder.pending(quarters, dao.sent(), Int.MAX_VALUE).size} of them not taken yet; of the heart rate ${unsentHeart(dao, Int.MAX_VALUE).size} measurements and ${unsentResting(dao, Int.MAX_VALUE).size} resting rates")
                 writer.println("Ledger: count ${ledger?.count}, ${ledger?.elapsed?.div(1000)} s after the watch's start")
             }
         } catch (e: Exception) {
@@ -153,6 +170,18 @@ class HealthProvider : ContentProvider() {
         return dao.quarters(from = Recorder.keptFrom(now), until = Recorder.quarterOf(now))
     }
 
+    /** The heart rate's measurements the phone hasn't got, of the time the minutes are kept for. */
+    private suspend fun unsentHeart(dao: StepDao, limit: Int): List<Heart> {
+        val now = System.currentTimeMillis() / StepLedger.MINUTE_MS
+        return dao.unsentHeart(from = Recorder.keptFrom(now), until = now + 1, limit)
+    }
+
+    /** The days whose resting heart rate the phone hasn't got as it is now: those that lie whole within that time. */
+    private suspend fun unsentResting(dao: StepDao, limit: Int): List<HeartDay> {
+        val now = System.currentTimeMillis() / StepLedger.MINUTE_MS
+        return dao.unsentResting(after = Recorder.dayOf(Recorder.keptFrom(now), ZoneId.systemDefault()), today = today(), limit)
+    }
+
     companion object {
         val URI: Uri = "content://sh.hnet.watch.health.data/".toUri()
         const val METHOD_TODAY = "today"
@@ -168,6 +197,10 @@ class HealthProvider : ContentProvider() {
         const val STEPS_OF = "steps_of"
         const val DISTANCES = "distances"
         const val ENERGIES = "energies"
+        const val HEART_AT = "heart_at"
+        const val HEART_BPM = "heart_bpm"
+        const val RESTING_DAYS = "resting_days"
+        const val RESTING_OF = "resting_of"
         const val KINDS = "kinds"
         const val MORE = "more"
         const val PHONE = "phone"
@@ -176,9 +209,9 @@ class HealthProvider : ContentProvider() {
         private val PHONE_ID = Regex("[0-9a-f]{64}")
 
         /** Every kind of data there is to send ([Kinds]). */
-        private const val ALL_KINDS = Kinds.STEPS or Kinds.ENERGY
+        private const val ALL_KINDS = Kinds.STEPS or Kinds.ENERGY or Kinds.HEART
 
-        /** The most quarters one call gives or takes: about two days of them. */
+        /** The most quarters one call gives or takes, about two days of them; the most of the heart rate as well. */
         const val MAX_LIMIT = 200
     }
 }
