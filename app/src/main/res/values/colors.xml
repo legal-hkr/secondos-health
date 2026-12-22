@@ -10,6 +10,21 @@
     <color name="health_move_on">#00344C</color>
     <color name="health_distance">#6FD6D8</color>
     <color name="health_heart">#FFB4A9</color>
+    <color name="health_floors">#F5BF48</color>
+
+    <!-- Trening's own (design SPEC §1.4): its accent – the kinds, the route, "Wznów" –, its end, the countdown -->
+    <color name="workout_accent">#C8CC6A</color>
+    <color name="workout_accent_on">#2F3200</color>
+    <color name="workout_finish">#FFB1C2</color>
+    <color name="workout_finish_on">#65002A</color>
+    <color name="workout_wait">#F5BF48</color>
+
+    <!-- The heart rate's five zones, from the calmest -->
+    <color name="hr_zone_1">#B0C6FF</color>
+    <color name="hr_zone_2">#6FD6D8</color>
+    <color name="hr_zone_3">#F5BF48</color>
+    <color name="hr_zone_4">#FFB787</color>
+    <color name="hr_zone_5">#FFB4A9</color>
 
     <!-- The app's icon, in the launcher's monochrome palette (as Settings'): fixed colors – an icon can't follow the theme -->
     <color name="ic_launcher_background">#474747</color>

@@ -11,8 +11,8 @@ package sh.hnet.watch.health.data
  * - At rest: Mifflin–St Jeor (1990) from the weight, the height, the age and the sex; with the body fat said,
  *   Katch–McArdle from the lean mass.
  * - Moving: the ACSM's equations for level ground, net of rest – walking costs about half a kilocalorie for each
- *   kilogram and kilometre, running about one. A minute is one of running by its cadence. Slopes come with the
- *   floors; effort without steps, and with the heart rate, with the workouts.
+ *   kilogram and kilometre, running about one. A minute is one of running by its cadence. Slopes, effort without
+ *   steps and the heart rate count in workouts ([sh.hnet.watch.health.workout.Effort]).
  */
 object Energy {
     /** What the design takes for someone who hasn't said (SPEC §3.5): 70 kg, 40 years; the height is `Stride`'s 170 cm. */
@@ -63,12 +63,12 @@ object Energy {
     }
 
     /**
-     * A minute's energy once steps were added to it: worked out from all its [steps] together – whether it was a
-     * minute of running shows only in their sum –, and never less than the minute [had]. Steps that come late add
-     * to a minute; a weight lowered meanwhile, or a sum that turns out to be a lump, takes nothing back from it –
-     * what the phone took of the minute would stay the greater, and Health Connect keeps the greater (review).
+     * A minute's energy once something was added to it: what it comes to [now], and never less than the minute [had].
+     * Steps that come late add to a minute; a weight lowered meanwhile, or a sum that turns out to be a lump, takes
+     * nothing back from it – what the phone took of the minute would stay the greater, and Health Connect keeps the
+     * greater (review).
      */
-    fun grown(had: Long, steps: Int, distanceMm: Long, weightG: Int): Long = maxOf(had, active(steps, distanceMm, weightG))
+    fun grown(had: Long, now: Long): Long = maxOf(had, now)
 
     /**
      * The energy goal for someone who hasn't chosen one (owner's D122): what walking their steps goal uses – [goalSteps]

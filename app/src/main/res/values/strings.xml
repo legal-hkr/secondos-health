@@ -114,4 +114,56 @@
     <string name="label_resting">Resting</string>
     <string name="label_highest">Highest</string>
     <string name="label_lowest">Lowest</string>
+
+    <!-- Trening (design SPEC §4): the kinds of workouts, the pages of one under way, its summary and the history -->
+    <string name="app_workout">Workout</string>
+    <string name="kind_walk">Walk</string>
+    <string name="kind_run">Run</string>
+    <string name="kind_hike">Hike</string>
+    <string name="kind_bike">Bike</string>
+    <string name="kind_strength">Strength training</string>
+    <string name="kind_riding">Horse riding</string>
+    <string name="kind_treadmill">Treadmill</string>
+    <string name="kind_indoor_bike">Indoor bike</string>
+    <string name="kind_yoga">Yoga</string>
+    <string name="kind_skating">Inline skating</string>
+    <string name="kind_ice_skating">Ice skating</string>
+    <string name="kind_skiing">Skiing</string>
+    <string name="kind_other">Other</string>
+    <string name="button_history">History</string>
+    <string name="button_cancel">Cancel</string>
+    <string name="button_pause">Pause</string>
+    <string name="button_finish">Finish</string>
+    <string name="button_resume">Resume</string>
+    <string name="label_paused">Paused</string>
+    <string name="label_zone">Zone %d</string>
+    <string name="label_pace">Pace</string>
+    <string name="label_speed">Speed</string>
+    <string name="label_elevation_gain">Elevation gain</string>
+    <string name="label_floors">Floors</string>
+    <string name="value_avg_best">avg: %1$s, best: %2$s</string>
+    <string name="value_avg_max">avg: %1$s, max: %2$s</string>
+    <string name="label_this_week">This week: %s</string>
+    <string name="duration_h_min">%1$d h %2$d min</string>
+    <string name="unit_minutes" translatable="false">%d min</string>
+    <string name="duration_s" translatable="false">%d s</string>
+    <string name="title_delete_workout">Delete the workout?</string>
+    <string name="msg_delete_workout">%s. This can’t be undone.</string>
+    <string name="button_delete">Delete</string>
+    <plurals name="count_workouts">
+        <item quantity="one">%d workout</item>
+        <item quantity="other">%d workouts</item>
+    </plurals>
+
+    <!-- Not in the handoff, to be reviewed: what the pages of a workout call their values to a screen reader; the text of its notification -->
+    <string name="label_no_workouts">No workouts</string>
+    <string name="label_time">Time</string>
+    <string name="label_average_pace">Average pace</string>
+    <string name="label_average_speed">Average speed</string>
+    <string name="notif_workout_heart">Heart rate: %s</string>
+    <string name="notif_workout_distance">Distance: %s</string>
+    <string name="notif_workout_heart_distance">%1$s, distance: %2$s</string>
+    <string name="unit_min_per_km" translatable="false">min/km</string>
+    <string name="unit_min_per_mi" translatable="false">min/mi</string>
+    <string name="notif_workout_title" translatable="false">%1$s – %2$s</string>
 </resources>

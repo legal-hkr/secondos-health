@@ -26,14 +26,26 @@ import java.time.ZoneId
  * distance they covered, in millimetres – worked out when the minute was written, from the step length the watch had
  * then (§5: a later calibration doesn't rewrite what was walked). Minutes without a step have no row. Kept for
  * [Recorder.KEPT_DAYS] days.
+ *
+ * A workout says itself how far its minutes went and what they took (LOGIKA §52): where one ran, [distance] and
+ * [energy] are made up of its part – [workoutDistance], [workoutEnergy] – and of what the minute's other steps made
+ * ([Recorder.minute]). A minute of a workout without steps has a row too.
  */
 @Entity(tableName = "minute")
 data class Minute(
     @PrimaryKey val minute: Long,
     val steps: Int,
     val distance: Long,
-    /** What the minute's steps added to rest, in calories ([Energy.active]), from the weight the profile had when the minute was written. */
+    /** What the minute added to rest, in calories: its steps ([Energy.active]), from the weight the profile had when the minute was written, or its workout. */
     @ColumnInfo(defaultValue = "0") val energy: Long = 0,
+    /** The way all the minute's steps make by the step length, those of a workout too. */
+    @ColumnInfo(defaultValue = "0") val walked: Long = 0,
+    /** How many of the steps were made in a workout. */
+    @ColumnInfo(defaultValue = "0") val workoutSteps: Int = 0,
+    /** For how many seconds of the minute a workout ran, its pauses left out. */
+    @ColumnInfo(defaultValue = "0") val workoutSeconds: Int = 0,
+    @ColumnInfo(defaultValue = "0") val workoutDistance: Long = 0,
+    @ColumnInfo(defaultValue = "0") val workoutEnergy: Long = 0,
 )
 
 /**
@@ -217,6 +229,18 @@ interface StepDao {
     @Query("DELETE FROM heartday")
     suspend fun forgetHeartDays()
 
+    @Query("DELETE FROM workout WHERE running = 0")
+    suspend fun forgetWorkouts()
+
+    @Query("DELETE FROM workoutpause WHERE workout NOT IN (SELECT id FROM workout)")
+    suspend fun forgetWorkoutPauses()
+
+    @Query("DELETE FROM workoutheart WHERE workout NOT IN (SELECT id FROM workout)")
+    suspend fun forgetWorkoutHeart()
+
+    @Query("DELETE FROM workoutroute WHERE workout NOT IN (SELECT id FROM workout)")
+    suspend fun forgetWorkoutRoutes()
+
     /**
      * "Usuń wszystkie dane" (SPEC §7.1): everything measured goes. The ledger stays: the counter's steps so far are
      * accounted for, and must not come back as new ones.
@@ -227,13 +251,20 @@ interface StepDao {
         forgetDays()
         forgetHeart()
         forgetHeartDays()
+        // The workouts too, but the one under way: it isn't over yet
+        forgetWorkouts()
+        forgetWorkoutPauses()
+        forgetWorkoutHeart()
+        forgetWorkoutRoutes()
         // What the phone took are steps too. When it last took any is not, and stays
         forgetSent()
     }
 
     // For the phone: the quarters as the minutes have them – from [from], a quarter's first minute: minutes left over
-    // from before, written under a clock that was wrong, are nobody's to send – and what the phone took of them
-    @Query("SELECT (minute / 15) * 15 AS quarter, SUM(steps) AS steps, SUM(distance) AS distance, SUM(energy) AS energy FROM minute WHERE minute >= :from AND minute < :until GROUP BY minute / 15 ORDER BY minute / 15")
+    // from before, written under a clock that was wrong, are nobody's to send – and what the phone took of them. Only
+    // those with steps: a phone that knows no workouts takes a quarter without any for nothing to write, and would
+    // never get its energy (LOGIKA §52, piece 5)
+    @Query("SELECT (minute / 15) * 15 AS quarter, SUM(steps) AS steps, SUM(distance) AS distance, SUM(energy) AS energy FROM minute WHERE minute >= :from AND minute < :until GROUP BY minute / 15 HAVING SUM(steps) > 0 ORDER BY minute / 15")
     suspend fun quarters(from: Long, until: Long): List<Quarter>
 
     @Query("SELECT * FROM sent")
@@ -329,30 +360,35 @@ interface StepDao {
     suspend fun dayCount(): Int
 
     /**
-     * Adds steps to their minutes and days and moves the ledger on, as one: a stop between them must neither lose
-     * steps nor count them twice when the counter is read again. [zone]: where the days in [days] are days – their
-     * hours on the move are counted from their minutes there. [weightG]: what the steps carried – a minute's energy
-     * is worked out from all its steps together (whether it was one of running is told by how many there were), and
-     * its day gets what that changed.
+     * Adds steps to their minutes and days, and what a workout was to its own ([workout]: each
+     * minute of it told once), and moves the ledger on – null: it stays –, as one: a stop between them must
+     * neither lose steps nor count them twice when the counter is read again. [days]: the days these are in, each with
+     * the steps added to it and the goals of now. [zone]: where they are days – their hours on the move are counted
+     * from their minutes there. [weightG]: what the steps carried – a minute's energy is worked out from all its steps
+     * together (whether it was one of running is told by how many there were), and its day gets what that changed.
      *
-     * A goal that a day reaches with these steps is marked as congratulated in the same step: once a day, whatever becomes
+     * A goal that a day reaches with these is marked as congratulated in the same step: once a day, whatever becomes
      * of the congratulation itself. What is given back is [today]'s row as it stood before that mark, when it has goals to
      * be congratulated for ([Congrats.due]), else null – a past day that late steps complete is marked and nobody is told.
      */
     @Transaction
-    suspend fun add(minutes: List<Minute>, days: List<Day>, ledger: Ledger, forgetBefore: Long, zone: ZoneId, weightG: Int, today: Long): Day? {
+    suspend fun add(minutes: List<Walked>, workout: List<WorkoutMinute>, days: List<Day>, ledger: Ledger?, forgetBefore: Long, zone: ZoneId, weightG: Int, today: Long): Day? {
         var earned: Day? = null
+        val distance = HashMap<Long, Long>()
         val energy = HashMap<Long, Long>()
-        for (added in minutes) {
-            val had = minute(added.minute)
-            val steps = (had?.steps ?: 0) + added.steps
-            val distance = (had?.distance ?: 0) + added.distance
-            val now = Energy.grown(had?.energy ?: 0, steps, distance, weightG)
-            put(Minute(added.minute, steps, distance, now))
-            energy.merge(Recorder.dayOf(added.minute, zone), now - (had?.energy ?: 0), Long::plus)
+        val walked = minutes.associateBy { it.minute }
+        val ran = workout.associateBy { it.minute }
+        for (minute in walked.keys + ran.keys) {
+            val had = minute(minute)
+            val now = Recorder.minute(minute, had, walked[minute], ran[minute], weightG)
+            put(now)
+            val day = Recorder.dayOf(minute, zone)
+            distance.merge(day, now.distance - (had?.distance ?: 0), Long::plus)
+            energy.merge(day, now.energy - (had?.energy ?: 0), Long::plus)
         }
         for (added in days) {
             val had = day(added.day)
+            val further = distance[added.day] ?: 0
             val more = energy[added.day] ?: 0
             // Counted anew from the day's minutes: what makes an hour one on the move is what its minutes hold, not
             // what a batch adds to them. Never fewer than the day had: its first minutes may be gone by now
@@ -360,14 +396,14 @@ interface StepDao {
             val hours = Recorder.hoursOnTheMove(minutes(of.first, of.last + 1), zone).size
             // A day there already keeps its goals: steps that come late don't bring a later day's goals with them (review)
             val row = if (had == null) {
-                added.copy(hours = hours, energy = more)
+                added.copy(distance = further, hours = hours, energy = more)
             } else {
-                had.copy(steps = had.steps + added.steps, distance = had.distance + added.distance, hours = maxOf(had.hours, hours), energy = had.energy + more)
+                had.copy(steps = had.steps + added.steps, distance = had.distance + further, hours = maxOf(had.hours, hours), energy = had.energy + more)
             }
             if (row.day == today && Congrats.due(row) != 0) earned = row
             put(Congrats.marked(row))
         }
-        put(ledger)
+        if (ledger != null) put(ledger)
         forgetMinutesBefore(forgetBefore)
         // What the phone took of minutes no longer kept has nothing left to be compared with. [forgetBefore] is a
         // quarter's first minute: a quarter goes whole, or it would be the phone's to get again, shrunken (review)
@@ -516,6 +552,13 @@ class HoursBySteps : AutoMigrationSpec {
     }
 }
 
+/** 9 → 10: what the kept minutes' steps made of the way becomes a column of its own, beside what workouts make of it. */
+class WayOfSteps : AutoMigrationSpec {
+    override suspend fun onPostMigrate(connection: SQLiteConnection) {
+        connection.prepare("UPDATE minute SET walked = distance").use { it.step() }
+    }
+}
+
 /** Every day is marked as congratulated for what it has earned ([Congrats.earned]), on top of what it was marked for. */
 private fun markCongratulated(connection: SQLiteConnection) {
     val earned = ArrayList<Pair<Long, Int>>()
@@ -538,10 +581,11 @@ private fun markCongratulated(connection: SQLiteConnection) {
 // 2: what the phone has taken (sent, sync); 3: a day's hours on the move and their goal; 4: active energy; 5: the goals
 // a day was congratulated for; 6: nothing new to keep – the hours on the move are counted by another rule; 7: the heart
 // rate (heart, heartday); 8: nothing new to keep – fewer steps make an hour on the move; 9: what
-// the phone has of the heart rate
+// the phone has of the heart rate; 10: the workouts (workout, workoutpause, workoutheart, workoutroute) and their part
+// of the minutes
 @Database(
-    entities = [Minute::class, Day::class, Ledger::class, Sent::class, Sync::class, Heart::class, HeartDay::class],
-    version = 9,
+    entities = [Minute::class, Day::class, Ledger::class, Sent::class, Sync::class, Heart::class, HeartDay::class, Workout::class, WorkoutPause::class, WorkoutHeart::class, WorkoutPosition::class],
+    version = 10,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3, spec = HoursOfDays::class),
@@ -551,11 +595,13 @@ private fun markCongratulated(connection: SQLiteConnection) {
         AutoMigration(from = 6, to = 7),
         AutoMigration(from = 7, to = 8, spec = HoursBySteps::class),
         AutoMigration(from = 8, to = 9),
+        AutoMigration(from = 9, to = 10, spec = WayOfSteps::class),
     ],
 )
 abstract class HealthDatabase : RoomDatabase() {
     abstract fun steps(): StepDao
     abstract fun heart(): HeartDao
+    abstract fun workouts(): WorkoutDao
 
     companion object {
         /**

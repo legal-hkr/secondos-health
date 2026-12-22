@@ -80,13 +80,15 @@ fun phoneSummary(store: HealthApplication.Store, sending: Boolean?, locale: Loca
     if (sending == null) return null
     if (!sending) return stringResource(R.string.label_phone_off)
     val at = sync?.takenAt?.takeIf { it > 0 } ?: return null
-    val time = DateFormat.getTimeFormat(context).format(Date(at))
-    val whenTaken = when {
-        DateUtils.isToday(at) -> stringResource(R.string.date_today_at, time)
-        DateUtils.isToday(at + DateUtils.DAY_IN_MILLIS) -> stringResource(R.string.date_yesterday_at, time)
-        else -> stringResource(R.string.value_join, Format.dayOfMonth(Recorder.dayOf(at / StepLedger.MINUTE_MS, ZoneId.systemDefault()), locale), time)
-    }
-    return stringResource(R.string.label_phone_sent, whenTaken)
+    return stringResource(R.string.label_phone_sent, onDay(at, DateFormat.getTimeFormat(context).format(Date(at)), locale))
+}
+
+/** [text] – a time, or what there was – after the day [at] (ms since 1970) lies in: "dziś, 10:40", "wczoraj, 52 min", "12 gru, 10:40". */
+@Composable
+fun onDay(at: Long, text: String, locale: Locale): String = when {
+    DateUtils.isToday(at) -> stringResource(R.string.date_today_at, text)
+    DateUtils.isToday(at + DateUtils.DAY_IN_MILLIS) -> stringResource(R.string.date_yesterday_at, text)
+    else -> stringResource(R.string.value_join, Format.dayOfMonth(Recorder.dayOf(at / StepLedger.MINUTE_MS, ZoneId.systemDefault()), locale), text)
 }
 
 /** Opens the page "Telefon" of the watch's Settings, where the switch "Dane o zdrowiu" is. Nothing on an image without it. */

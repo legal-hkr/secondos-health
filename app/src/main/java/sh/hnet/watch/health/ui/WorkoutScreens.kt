@@ -1,0 +1,372 @@
+package sh.hnet.watch.health.ui
+
+import android.os.SystemClock
+import androidx.annotation.ColorRes
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.wear.compose.foundation.CurvedTextStyle
+import androidx.wear.compose.foundation.pager.VerticalPager
+import androidx.wear.compose.foundation.pager.rememberPagerState
+import androidx.wear.compose.material3.AnimatedPage
+import androidx.wear.compose.material3.ButtonDefaults
+import androidx.wear.compose.material3.EdgeButton
+import androidx.wear.compose.material3.EdgeButtonSize
+import androidx.wear.compose.material3.FilledIconButton
+import androidx.wear.compose.material3.Icon
+import androidx.wear.compose.material3.IconButtonDefaults
+import androidx.wear.compose.material3.IconToggleButton
+import androidx.wear.compose.material3.IconToggleButtonDefaults
+import androidx.wear.compose.material3.MaterialTheme
+import androidx.wear.compose.material3.ScreenScaffold
+import androidx.wear.compose.material3.Text
+import androidx.wear.compose.material3.TimeText
+import androidx.wear.compose.material3.VerticalPagerScaffold
+import androidx.wear.compose.material3.timeTextCurvedText
+import androidx.wear.compose.material3.touchTargetAwareSize
+import java.util.Locale
+import kotlinx.coroutines.delay
+import sh.hnet.watch.health.R
+import sh.hnet.watch.health.data.Energy
+import sh.hnet.watch.health.workout.Figure
+import sh.hnet.watch.health.workout.Figures
+import sh.hnet.watch.health.workout.HeartZones
+import sh.hnet.watch.health.workout.Phase
+import sh.hnet.watch.health.workout.Session
+import sh.hnet.watch.health.workout.Signal
+import sh.hnet.watch.health.workout.WorkoutKind
+import sh.hnet.watch.health.workout.Workouts
+
+/**
+ * "Trening" (design SPEC §4.1, board HK07): the kinds of workouts, those used last ([recent], by their keys) first;
+ * a tap begins one with its countdown.
+ */
+@Composable
+fun KindsScreen(recent: List<String>, onKind: (WorkoutKind) -> Unit, onHistory: () -> Unit) {
+    val kinds = remember(recent) { recent.map { WorkoutKind.of(it) }.distinct().let { first -> first + (WorkoutKind.entries - first.toSet()) } }
+    val accent = colorResource(R.color.workout_accent)
+    HealthList(
+        stringResource(R.string.app_workout),
+        edgeButton = { EdgeButton(onClick = onHistory, colors = ButtonDefaults.filledTonalButtonColors()) { FittedText(stringResource(R.string.button_history)) } },
+    ) { spec ->
+        for (kind in kinds) item(key = kind.key) { NavRow(stringResource(kind.label), spec, onClick = { onKind(kind) }, icon = kind.icon, iconTint = accent) }
+    }
+}
+
+/** Three, two, one (design SPEC §4.1): the sensors are looking for their signals already, and nothing is recorded yet. */
+@Composable
+fun CountdownScreen(session: Session, onCancel: () -> Unit) {
+    val locale = LocalConfiguration.current.locales[0]
+    ScreenScaffold(timeText = { HealthTimeText() }, modifier = Modifier.background(MaterialTheme.colorScheme.background)) {
+        Box(Modifier.fillMaxSize()) {
+            Signals(session.figures, Modifier.align(Alignment.TopCenter))
+            Fitted(Modifier.fillMaxSize().padding(start = SIDE, end = SIDE, top = VALUES_TOP, bottom = CANCEL)) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(stringResource(session.kind.label), style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                    Text(Format.number(session.count, locale), style = MaterialTheme.typography.numeralExtraLarge, color = colorResource(R.color.workout_wait), maxLines = 1)
+                }
+            }
+            EdgeButton(
+                onClick = onCancel,
+                modifier = Modifier.align(Alignment.BottomCenter),
+                buttonSize = EdgeButtonSize.Small,
+                colors = ButtonDefaults.filledTonalButtonColors(),
+            ) { FittedText(stringResource(R.string.button_cancel)) }
+        }
+    }
+}
+
+/**
+ * The workout under way (design SPEC §4.2, boards HK08, HK09): pages turned with the crown – above the first one the
+ * controls, then the kind's values, the heart rate with its zone, and what else the kind measures. [greatest]: the
+ * greatest heart rate the zones are parts of; null while the profile has no year of birth.
+ */
+@Composable
+fun WorkoutScreen(session: Session, greatest: Int?, workouts: Workouts) {
+    val kind = session.kind
+    val pages = rememberPagerState(initialPage = PAGE_VALUES, pageCount = { if (kind.more.isEmpty()) PAGE_MORE else PAGE_MORE + 1 })
+    val time = rememberTime(session)
+    VerticalPagerScaffold(pagerState = pages) {
+        VerticalPager(state = pages, flingBehavior = pageFling(pages)) { page ->
+            AnimatedPage(pageIndex = page, pagerState = pages) {
+                ScreenScaffold(timeText = { if (session.phase == Phase.PAUSED) PausedText() else HealthTimeText() }) {
+                    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                        when (page) {
+                            PAGE_CONTROLS -> Picture { Controls(session, time, workouts) }
+                            PAGE_VALUES -> {
+                                Signals(session.figures, Modifier.align(Alignment.TopCenter))
+                                Picture(top = VALUES_TOP) { kind.first.forEachIndexed { index, figure -> Value(shown(figure, session, time), if (index == 0) MaterialTheme.typography.numeralMedium else MaterialTheme.typography.numeralExtraSmall) } }
+                            }
+                            PAGE_HEART -> {
+                                val zone = greatest?.let { HeartZones.of(session.figures.heart, it) }
+                                if (zone != null) Zones(zone)
+                                Picture { HeartNow(session.figures, zone) }
+                            }
+                            else -> Picture { for (figure in kind.more) Value(shown(figure, session, time), MaterialTheme.typography.numeralExtraSmall) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** How long the workout has lasted, on whole seconds of its own while the screen is on. */
+@Composable
+private fun rememberTime(session: Session): Long {
+    var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    val lifecycle = LocalLifecycleOwner.current
+    LaunchedEffect(session.since, session.activeMs, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                now = SystemClock.elapsedRealtime()
+                if (session.since == null) break
+                delay(SECOND_MS - session.time(now) % SECOND_MS)
+            }
+        }
+    }
+    return session.time(now)
+}
+
+/** What stands on a page, in the middle of it, and set smaller as a whole where a large font makes it higher than the room ([Fitted]). */
+@Composable
+private fun Picture(top: Dp = PAGE_TOP, content: @Composable ColumnScope.() -> Unit) {
+    Fitted(Modifier.fillMaxSize().padding(start = SIDE, end = SIDE, top = top, bottom = PAGE_BOTTOM)) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp), horizontalAlignment = Alignment.CenterHorizontally, content = content)
+    }
+}
+
+/** "Wstrzymany" where the time stands otherwise (design SPEC §4.3). */
+@Composable
+private fun PausedText() {
+    val text = stringResource(R.string.label_paused)
+    val color = colorResource(R.color.workout_accent)
+    // Without a word of its own for a screen reader: it is as large as the screen, and would lie over all that is on it
+    TimeText { timeTextCurvedText(text, CurvedTextStyle(color = color)) }
+}
+
+/** Under the time, small: whether there are positions, and a heart rate (design SPEC §4.1, §4.3; the colors of board HK08). */
+@Composable
+private fun Signals(figures: Figures, modifier: Modifier = Modifier) {
+    val on = MaterialTheme.colorScheme.onSurface
+    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(modifier.padding(top = SIGNALS_TOP).clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        when (figures.gps) {
+            Signal.NONE -> Unit
+            Signal.SEARCHING -> SignalIcon(R.drawable.ic_location_searching, quiet)
+            Signal.FOUND -> SignalIcon(R.drawable.ic_location_on, on)
+            Signal.LOST -> SignalIcon(R.drawable.ic_location_disabled, quiet)
+        }
+        when (figures.heartSignal) {
+            Signal.NONE -> Unit
+            Signal.SEARCHING -> SignalIcon(R.drawable.ic_favorite, MaterialTheme.colorScheme.outlineVariant)
+            Signal.FOUND -> SignalIcon(R.drawable.ic_favorite, colorResource(R.color.health_heart))
+            Signal.LOST -> SignalIcon(R.drawable.ic_heart_broken, quiet)
+        }
+    }
+}
+
+@Composable
+private fun SignalIcon(@DrawableRes icon: Int, tint: Color) = Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(SIGNAL), tint = tint)
+
+/** A value as a page shows it: its icon in its measure's color, what a screen reader calls it, and the value with its unit. */
+private class Shown(@DrawableRes val icon: Int, @ColorRes val color: Int, @StringRes val label: Int, val value: String, val unit: String? = null)
+
+@Composable
+private fun shown(figure: Figure, session: Session, time: Long): Shown {
+    val locale = LocalConfiguration.current.locales[0]
+    val figures = session.figures
+    val average = if (time >= SECOND_MS) (figures.distance * SECOND_MS / time).toInt() else 0
+    return when (figure) {
+        Figure.TIME -> Shown(R.drawable.ic_timer, R.color.workout_accent, R.string.label_time, Format.clock(time))
+        Figure.DISTANCE -> Format.wayParts(figures.distance, locale).let { Shown(R.drawable.ic_straighten, R.color.health_distance, R.string.label_distance, it.first, it.second) }
+        Figure.PACE -> Shown(R.drawable.ic_avg_pace, R.color.health_distance, R.string.label_pace, Format.pace(figures.speed, locale) ?: NOTHING, paceUnit(locale))
+        Figure.AVERAGE_PACE -> Shown(R.drawable.ic_avg_pace, R.color.health_distance, R.string.label_average_pace, Format.pace(average, locale) ?: NOTHING, paceUnit(locale))
+        Figure.SPEED -> Format.speedParts(figures.speed, locale).let { Shown(R.drawable.ic_speed, R.color.health_distance, R.string.label_speed, it.first, it.second) }
+        Figure.AVERAGE_SPEED -> Format.speedParts(average, locale).let { Shown(R.drawable.ic_speed, R.color.health_distance, R.string.label_average_speed, it.first, it.second) }
+        Figure.STEPS -> Shown(R.drawable.ic_footprint, R.color.health_steps, R.string.label_steps, Format.number(figures.steps, locale))
+        Figure.HEART -> Shown(R.drawable.ic_favorite, R.color.health_heart, R.string.label_heart_rate, heart(figures.heart, locale), stringResource(R.string.unit_bpm))
+        Figure.ENERGY -> Shown(R.drawable.ic_local_fire_department, R.color.health_energy, R.string.label_energy, Format.number(Energy.kcal(figures.energy), locale), stringResource(R.string.unit_kcal))
+        Figure.CLIMB -> Format.climbParts(figures.climbed, locale).let { Shown(R.drawable.ic_elevation, R.color.health_distance, R.string.label_elevation_gain, it.first, it.second) }
+        Figure.FLOORS -> Shown(R.drawable.ic_floor, R.color.health_floors, R.string.label_floors, Format.number(figures.floors, locale))
+    }
+}
+
+/** What a pace is told in: minutes for a kilometre, or for a mile. */
+@Composable
+fun paceUnit(locale: Locale): String = stringResource(if (Format.miles(locale)) R.string.unit_min_per_mi else R.string.unit_min_per_km)
+
+private fun heart(bpm: Int, locale: Locale): String = if (bpm > 0) Format.number(bpm, locale) else NOTHING
+
+/** One value: the icon in its color, the number in [style], the unit small (design SPEC §4.2). One thing to a screen reader: "Dystans, 2,21 km" (§8). */
+@Composable
+private fun Value(shown: Shown, style: TextStyle) {
+    val said = stringResource(R.string.value_join, stringResource(shown.label), listOfNotNull(shown.value, shown.unit).joinToString(" "))
+    Row(Modifier.clearAndSetSemantics { contentDescription = said }, horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(painterResource(shown.icon), contentDescription = null, modifier = Modifier.size(VALUE_ICON), tint = colorResource(shown.color))
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(shown.value, modifier = Modifier.alignByBaseline(), style = style, maxLines = 1)
+            if (shown.unit != null) Text(shown.unit, modifier = Modifier.alignByBaseline(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        }
+    }
+}
+
+/** Pause and end (design SPEC §4.2): a page of their own above the first, never in the way of a value. */
+@Composable
+private fun Controls(session: Session, time: Long, workouts: Workouts) {
+    val running = session.phase == Phase.RUNNING
+    val pause = stringResource(if (running) R.string.button_pause else R.string.button_resume)
+    val finish = stringResource(R.string.button_finish)
+    val paused = stringResource(R.string.label_paused)
+    val primary = MaterialTheme.colorScheme.primary
+    val onPrimary = MaterialTheme.colorScheme.onPrimary
+    Text(
+        stringResource(R.string.value_join, stringResource(session.kind.label), Format.clock(time)),
+        modifier = Modifier.padding(bottom = 10.dp).semantics { if (!running) stateDescription = paused },
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Control(pause) {
+            IconToggleButton(
+                checked = running,
+                onCheckedChange = { if (running) workouts.pause() else workouts.resume() },
+                modifier = Modifier.touchTargetAwareSize(IconToggleButtonDefaults.LargeSize).semantics { contentDescription = pause },
+                colors = IconToggleButtonDefaults.colors(checkedContainerColor = primary, checkedContentColor = onPrimary, uncheckedContainerColor = primary, uncheckedContentColor = onPrimary),
+                shapes = IconToggleButtonDefaults.variantAnimatedShapes(uncheckedShape = CircleShape, checkedShape = MaterialTheme.shapes.medium),
+            ) {
+                Icon(painterResource(if (running) R.drawable.ic_pause else R.drawable.ic_play_arrow), contentDescription = null, modifier = Modifier.size(IconToggleButtonDefaults.LargeIconSize))
+            }
+        }
+        Control(finish) {
+            FilledIconButton(
+                onClick = workouts::end,
+                modifier = Modifier.touchTargetAwareSize(IconButtonDefaults.LargeButtonSize).semantics { contentDescription = finish },
+                shapes = IconButtonDefaults.animatedShapes(),
+                colors = IconButtonDefaults.filledIconButtonColors(containerColor = colorResource(R.color.workout_finish), contentColor = colorResource(R.color.workout_finish_on)),
+            ) {
+                Icon(painterResource(R.drawable.ic_stop), contentDescription = null, modifier = Modifier.size(IconButtonDefaults.LargeIconSize))
+            }
+        }
+    }
+}
+
+/** A button with its name under it; the name is the button's to a screen reader. */
+@Composable
+private fun Control(name: String, button: @Composable () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        button()
+        Text(name, modifier = Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+    }
+}
+
+/** The heart rate now, its [zone] (null: not known without an age; 0: below the first) and the workout's mean (design SPEC §4.2). */
+@Composable
+private fun ColumnScope.HeartNow(figures: Figures, zone: Int?) {
+    val locale = LocalConfiguration.current.locales[0]
+    Icon(painterResource(R.drawable.ic_favorite), contentDescription = stringResource(R.string.label_heart_rate), modifier = Modifier.size(20.dp), tint = colorResource(R.color.health_heart))
+    Text(heart(figures.heart, locale), style = MaterialTheme.typography.numeralMedium, maxLines = 1)
+    if (zone != null) {
+        // Its place stays below the first zone: the value above it doesn't jump
+        Text(if (zone > 0) stringResource(R.string.label_zone, zone) else "", style = MaterialTheme.typography.titleSmall, color = if (zone > 0) colorResource(ZONES[zone - 1]) else Color.Unspecified, maxLines = 1)
+    }
+    Text(
+        stringResource(R.string.label_average, heart(figures.averageHeart, locale)),
+        modifier = Modifier.padding(top = 8.dp),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+    )
+}
+
+/** The five zones along the screen's left edge, from the calmest at the bottom, the current one thick (design SPEC §4.2). The words beside them say the same. */
+@Composable
+private fun Zones(zone: Int) {
+    val colors = ZONES.map { colorResource(it) }
+    Canvas(Modifier.fillMaxSize().padding(ZONES_EDGE)) {
+        val sweep = (ZONES_SWEEP - ZONES_GAP * (colors.size - 1)) / colors.size
+        // Every arc on the same circle, the thick one's half its width inside the edge
+        val inset = ZONE_THICK.toPx() / 2
+        colors.forEachIndexed { index, color ->
+            drawArc(
+                color = color,
+                startAngle = ZONES_FROM + index * (sweep + ZONES_GAP),
+                sweepAngle = sweep,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = Size(size.width - 2 * inset, size.height - 2 * inset),
+                style = Stroke(if (index == zone - 1) ZONE_THICK.toPx() else ZONE_THIN.toPx(), cap = StrokeCap.Round),
+            )
+        }
+    }
+}
+
+private val ZONES = listOf(R.color.hr_zone_1, R.color.hr_zone_2, R.color.hr_zone_3, R.color.hr_zone_4, R.color.hr_zone_5)
+
+/** What stands where there is no value. */
+private const val NOTHING = "–"
+private const val SECOND_MS = 1_000L
+
+private const val PAGE_CONTROLS = 0
+private const val PAGE_VALUES = 1
+private const val PAGE_HEART = 2
+private const val PAGE_MORE = 3
+
+private val SIDE = 22.dp
+private val PAGE_TOP = 26.dp
+private val PAGE_BOTTOM = 26.dp
+
+/** Under the time and the two signs. */
+private val VALUES_TOP = 42.dp
+private val SIGNALS_TOP = 27.dp
+private val SIGNAL = 12.dp
+private val VALUE_ICON = 14.dp
+
+/** The room of the edge button "Anuluj", as Wear's small one has it. */
+private val CANCEL = 58.dp
+
+/** The zones' arcs on the left edge, degrees clockwise from three o'clock (board HK08). */
+private const val ZONES_FROM = 124f
+private const val ZONES_SWEEP = 112f
+private const val ZONES_GAP = 5f
+private val ZONES_EDGE = 4.dp
+private val ZONE_THICK = 9.dp
+private val ZONE_THIN = 3.dp

@@ -168,16 +168,28 @@ class HeartRate(private val app: HealthApplication, private val store: HealthApp
 
     /**
      * Writes [value] down, of a measurement begun at [from] (elapsedRealtime), and whether it was taken at rest: with no
-     * step in the last minutes, those still in the counter included.
+     * step in the last minutes, those still in the counter included, and no workout.
      */
     private suspend fun keep(value: HeartResult.Value, from: Long) {
         app.settle()
         val now = System.currentTimeMillis()
         val minute = now / StepLedger.MINUTE_MS
-        val still = store.database.steps().minutes(minute - HeartRule.STILL_MINUTES, minute + 1).isEmpty()
+        val still = app.workouts?.underWay != true && store.database.steps().minutes(minute - HeartRule.STILL_MINUTES, minute + 1).none { it.steps > 0 || it.workoutSeconds > 0 }
         writing.withLock {
             if (from <= forgottenAt) return
             store.database.heart().add(Heart(now / 1000, value.bpm, still, value.steady), ZoneId.systemDefault(), Recorder.keptFrom(minute))
+        }
+    }
+
+    /**
+     * The highest heart rate of a workout, [bpm] at [at] (seconds since 1970), into its day: the day's highest is
+     * that of its workouts too, which measure all the time and keep their readings themselves. [from]: when the
+     * workout began (elapsedRealtime).
+     */
+    suspend fun keepHighest(at: Long, bpm: Int, from: Long) {
+        writing.withLock {
+            if (from <= forgottenAt) return
+            store.database.heart().add(Heart(at, bpm, still = false), ZoneId.systemDefault(), Recorder.keptFrom(System.currentTimeMillis() / StepLedger.MINUTE_MS))
         }
     }
 

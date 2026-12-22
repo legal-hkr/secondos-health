@@ -54,14 +54,14 @@ class EnergyTest {
         // 100 steps were a walk; 60 more that came late make the minute one of running: all of it at a run's price
         val walked = Energy.active(100, 70_000, 70_000)
         assertEquals(2450, walked)
-        assertEquals(7840, Energy.grown(walked, 160, 112_000, 70_000))
+        assertEquals(7840, Energy.grown(walked, Energy.active(160, 112_000, 70_000)))
         // A weight lowered since takes nothing back from what the minute had
-        assertEquals(walked, Energy.grown(walked, 101, 70_700, 50_000))
+        assertEquals(walked, Energy.grown(walked, Energy.active(101, 70_700, 50_000)))
         // Nor does a sum that turns out to be a lump: 200 steps at a run's price, 300 at a walk's would be less
         val run = Energy.active(200, 140_000, 70_000)
-        assertEquals(run, Energy.grown(run, 300, 210_000, 70_000))
+        assertEquals(run, Energy.grown(run, Energy.active(300, 210_000, 70_000)))
         // A new minute has nothing yet
-        assertEquals(walked, Energy.grown(0, 100, 70_000, 70_000))
+        assertEquals(walked, Energy.grown(0, Energy.active(100, 70_000, 70_000)))
     }
 
     @Test fun aPhoneThatTakesANewKindGetsWhatIsKeptOfIt() {

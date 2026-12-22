@@ -9,7 +9,7 @@ import sh.hnet.watch.health.profile.StrideMode
 import sh.hnet.watch.health.profile.StrideSource
 
 class ProfileValuesTest {
-    private fun values(typed: Int = 0, automatic: Boolean = true, measured: Int = 0, height: Int = 185) = ProfileValues(
+    private fun values(typed: Int = 0, automatic: Boolean = true, measured: Int = 0, height: Int = 185, run: Int = 0) = ProfileValues(
         numbers = mapOf(ProfileNumber.STRIDE_MM to typed, ProfileNumber.HEIGHT_CM to height),
         sex = Sex.MALE,
         autoCalibration = automatic,
@@ -20,6 +20,7 @@ class ProfileValuesTest {
         measuredStrideMm = measured,
         measuredStrideDay = if (measured == 0) 0 else 20_800,
         measurements = if (measured == 0) 0 else 1,
+        measuredRunMm = run,
         attemptDay = 0,
         asked = true,
     )
@@ -58,6 +59,12 @@ class ProfileValuesTest {
         assertEquals(706, values(automatic = false, height = 0).strideMm)
     }
 
+    @Test fun aRunningStepIsLongerUntilARunHasMeasuredIt() {
+        // A third more than the walking one of 900 mm
+        assertEquals(1200, values(typed = 900, automatic = false).runStrideMm)
+        assertEquals(1080, values(typed = 900, automatic = false, run = 1080).runStrideMm)
+    }
+
     /** A profile for the energy: what was said of it, the rest not. */
     private fun profile(vararg said: Pair<ProfileNumber, Int>, sex: String = "") = ProfileValues(
         numbers = mapOf(*said),
@@ -70,6 +77,7 @@ class ProfileValuesTest {
         measuredStrideMm = 0,
         measuredStrideDay = 0,
         measurements = 0,
+        measuredRunMm = 0,
         attemptDay = 0,
         asked = true,
     )

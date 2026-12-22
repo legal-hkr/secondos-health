@@ -8,6 +8,8 @@ import sh.hnet.watch.health.data.Quarter
 import sh.hnet.watch.health.data.Recorder
 import sh.hnet.watch.health.data.Sent
 import sh.hnet.watch.health.data.Sum
+import sh.hnet.watch.health.data.Walked
+import sh.hnet.watch.health.data.WorkoutMinute
 import sh.hnet.watch.health.profile.ProfileNumber
 import sh.hnet.watch.health.profile.Stride
 import sh.hnet.watch.health.steps.MinuteSteps
@@ -21,7 +23,48 @@ class RecorderTest {
     private fun minuteAt(date: String, time: String, zone: ZoneId) = LocalDateTime.parse("${date}T$time").atZone(zone).toEpochSecond() / 60
 
     @Test fun aMinuteGetsItsDistanceFromTheStepLength() {
-        assertEquals(listOf(Minute(5, 100, 85_200), Minute(6, 1, 852)), Recorder.minutes(listOf(MinuteSteps(5, 100), MinuteSteps(6, 1)), strideMm = 852))
+        val walked = Recorder.walked(listOf(MinuteSteps(5, 100), MinuteSteps(6, 1)), strideMm = 852)
+        assertEquals(listOf(Walked(5, 100, 85_200), Walked(6, 1, 852)), walked)
+        // A new minute: 0.5 kcal for each of the 70 kg and each kilometre
+        assertEquals(Minute(5, 100, 85_200, energy = 2982, walked = 85_200), Recorder.minute(5, null, walked[0], null, weightG = 70_000))
+        // Steps that come late: added to what there is
+        assertEquals(Minute(5, 101, 86_052, energy = 3011, walked = 86_052), Recorder.minute(5, Recorder.minute(5, null, walked[0], null, 70_000), Walked(5, 1, 852), null, weightG = 70_000))
+    }
+
+    @Test fun aWorkoutSaysItselfHowFarItsMinutesWent() {
+        // A minute wholly in a workout: its 120 steps count as steps, its way and its energy are the workout's
+        val steps = Recorder.minute(5, null, Walked(5, 120, 102_000, workoutSteps = 120), null, 70_000)
+        assertEquals(Minute(5, 120, 0, walked = 102_000, workoutSteps = 120), steps)
+        val whole = Recorder.minute(5, steps, null, WorkoutMinute(5, 60, 95_000, 3400), 70_000)
+        assertEquals(Minute(5, 120, 95_000, energy = 3400, walked = 102_000, workoutSteps = 120, workoutSeconds = 60, workoutDistance = 95_000, workoutEnergy = 3400), whole)
+        // The other way round comes to the same
+        val first = Recorder.minute(5, null, null, WorkoutMinute(5, 60, 95_000, 3400), 70_000)
+        assertEquals(whole, Recorder.minute(5, first, Walked(5, 120, 102_000, workoutSteps = 120), null, 70_000))
+        // Half of a minute's steps came after the end of the workout: they make their own way
+        val part = Recorder.minute(5, null, Walked(5, 100, 80_000, workoutSteps = 50), WorkoutMinute(5, 30, 45_000, 1600), 70_000)
+        assertEquals(45_000L + 40_000, part.distance)
+        assertEquals(1600L + 1400, part.energy)
+        // A walk's last seconds and the first of a run begun right after it: the minute has both
+        val both = Recorder.minute(5, Recorder.minute(5, null, Walked(5, 60, 48_000, workoutSteps = 60), WorkoutMinute(5, 35, 47_000, 1700), 70_000), Walked(5, 20, 16_000, workoutSteps = 20), WorkoutMinute(5, 8, 20_000, 1400), 70_000)
+        assertEquals(Minute(5, 80, 67_000, energy = 3100, walked = 64_000, workoutSteps = 80, workoutSeconds = 43, workoutDistance = 67_000, workoutEnergy = 3100), both)
+        // On a horse the counter's steps are none: a minute with nothing but the workout's time and energy
+        assertEquals(Minute(6, 0, 0, energy = 5000, workoutSeconds = 60, workoutEnergy = 5000), Recorder.minute(6, null, null, WorkoutMinute(6, 60, 0, 5000), 70_000))
+    }
+
+    @Test fun stepsOfAWorkoutAreToldFromTheOthersOfTheirMinute() {
+        val walked = Recorder.walked(listOf(MinuteSteps(5, 10), MinuteSteps(7, 3)), strideMm = 800, ofWorkout = listOf(MinuteSteps(5, 20), MinuteSteps(6, 100)))
+        assertEquals(listOf(Walked(5, 30, 24_000, 20), Walked(6, 100, 80_000, 100), Walked(7, 3, 2400, 0)), walked)
+    }
+
+    @Test fun anHourOfAWorkoutCountsWithoutASingleStep() {
+        val nine = minuteAt("2026-12-20", "09:20", warsaw)
+        fun riding(minutes: Int) = (0 until minutes).map { Minute(nine + it, 0, 0, workoutSeconds = 60) }
+        // Ten minutes of it (owner's D161)
+        assertEquals(setOf(9), Recorder.hoursOnTheMove(riding(10), warsaw))
+        assertEquals(emptySet<Int>(), Recorder.hoursOnTheMove(riding(9), warsaw))
+        // A day of nothing else is a day all the same
+        val day = LocalDate.parse("2026-12-20").toEpochDay()
+        assertEquals(listOf(Day(day, 0, 0, 8000, hoursGoal = 12, energyGoal = 300)), Recorder.days(emptyList(), listOf(WorkoutMinute(nine, 60, 0, 5000)), warsaw, 8000, 12, 300))
     }
 
     @Test fun aDayIsTheWatchsOwnDay() {
@@ -32,9 +75,9 @@ class RecorderTest {
         assertEquals(day19, Recorder.dayOf(late, warsaw))
         assertEquals(day19 + 1, Recorder.dayOf(early, warsaw))
         assertEquals(day19, Recorder.dayOf(early, ZoneId.of("UTC")))
-        val minutes = listOf(Minute(late, 10, 8000), Minute(early, 20, 16_000), Minute(early + 1, 5, 4000))
-        // Each with the goals of now; the hours on the move are counted where the day is written, from all its minutes
-        assertEquals(listOf(Day(day19, 10, 8000, 8000, hours = 0, hoursGoal = 12, energyGoal = 300), Day(day19 + 1, 25, 20_000, 8000, hours = 0, hoursGoal = 12, energyGoal = 300)), Recorder.days(minutes, warsaw, goal = 8000, hoursGoal = 12, energyGoal = 300))
+        val minutes = listOf(Walked(late, 10, 8000), Walked(early, 20, 16_000), Walked(early + 1, 5, 4000))
+        // Each with the goals of now; its way, its hours on the move and its energy are worked out where the day is written, from its minutes
+        assertEquals(listOf(Day(day19, 10, 0, 8000, hours = 0, hoursGoal = 12, energyGoal = 300), Day(day19 + 1, 25, 0, 8000, hours = 0, hoursGoal = 12, energyGoal = 300)), Recorder.days(minutes, emptyList(), warsaw, goal = 8000, hoursGoal = 12, energyGoal = 300))
     }
 
     @Test fun aDayHasTheMinutesOfItsOwnZone() {
@@ -62,7 +105,7 @@ class RecorderTest {
         // The hour is the watch's own: the same minutes are eight and ten o'clock in UTC
         assertEquals(setOf(8, 10), Recorder.hoursOnTheMove(minutes, ZoneId.of("UTC")))
         // Hour by hour
-        val steps = Recorder.stepsByHour(minutes, warsaw)
+        val steps = Recorder.byHour(minutes, warsaw).map { it.steps }
         assertEquals(24, steps.size)
         assertEquals(100, steps[9])
         assertEquals(99, steps[10])

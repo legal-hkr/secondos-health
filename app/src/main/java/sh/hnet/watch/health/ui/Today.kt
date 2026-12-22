@@ -60,7 +60,7 @@ fun rememberToday(store: HealthApplication.Store, moment: Moment): Today? {
                 distance = row?.distance ?: 0,
                 goal = profile[ProfileNumber.GOAL_STEPS],
                 byHour = byHour,
-                hours = Recorder.hoursOnTheMove(byHour.map { it.steps }),
+                hours = Recorder.hoursOnTheMove(byHour),
                 hoursGoal = profile[ProfileNumber.GOAL_HOURS],
                 energy = row?.energy ?: 0,
                 energyGoal = profile.energyGoalKcal,

@@ -1,6 +1,5 @@
 package sh.hnet.watch.health.move
 
-import sh.hnet.watch.health.data.Recorder
 import sh.hnet.watch.health.notice.Night
 import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
@@ -15,14 +14,14 @@ object MoveRule {
     const val AT_MINUTE = 50
 
     /**
-     * Whether to remind now: the reminder is [on]; the hour under way doesn't count yet ([hourSteps]); the day's
+     * Whether to remind now: the reminder is [on]; the hour under way doesn't count yet ([hourCounts]); the day's
      * goal of hours isn't reached ([hours] of [hoursGoal]) – whether it still can be today doesn't matter (owner:
      * what matters most is that people move); the watch is [worn]; and nothing asks for quiet – [undisturbed]: no
      * "Nie przeszkadzać", which is also what a bedtime is on this watch; [night]: it isn't the night Zdrowie keeps
-     * quiet in.
+     * quiet in. Nor in a workout ([workingOut]; SPEC §3.4a).
      */
-    fun remind(on: Boolean, hourSteps: Int, hours: Int, hoursGoal: Int, worn: Boolean, undisturbed: Boolean, night: Boolean): Boolean =
-        on && worn && undisturbed && !night && hourSteps < Recorder.MOVE_STEPS && hours < hoursGoal
+    fun remind(on: Boolean, hourCounts: Boolean, hours: Int, hoursGoal: Int, worn: Boolean, undisturbed: Boolean, night: Boolean, workingOut: Boolean): Boolean =
+        on && worn && undisturbed && !night && !workingOut && !hourCounts && hours < hoursGoal
 
     /**
      * The next time it is ten to the hour, after [now], by the watch's own clock – with [quietNights] the next

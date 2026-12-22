@@ -2,6 +2,8 @@ package sh.hnet.watch.health
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import sh.hnet.watch.health.data.Recorder
+import sh.hnet.watch.health.data.Sum
 import sh.hnet.watch.health.move.MoveRule
 import sh.hnet.watch.health.notice.Night
 import java.time.LocalTime
@@ -13,8 +15,8 @@ class MoveRuleTest {
     private fun at(time: String, zone: ZoneId = warsaw) = ZonedDateTime.of(java.time.LocalDateTime.parse(time), zone)
 
     /** As [MoveRule.remind], everything in favour unless said otherwise: 40 steps this hour, 4 hours of 10. */
-    private fun remind(on: Boolean = true, hourSteps: Int = 40, hours: Int = 4, hoursGoal: Int = 10, worn: Boolean = true, undisturbed: Boolean = true, night: Boolean = false) =
-        MoveRule.remind(on, hourSteps, hours, hoursGoal, worn, undisturbed, night)
+    private fun remind(on: Boolean = true, hourSteps: Int = 40, hours: Int = 4, hoursGoal: Int = 10, worn: Boolean = true, undisturbed: Boolean = true, night: Boolean = false, workingOut: Boolean = false) =
+        MoveRule.remind(on, Recorder.onTheMove(Sum(hourSteps, 0)), hours, hoursGoal, worn, undisturbed, night, workingOut)
 
     @Test fun anHourThatDoesNotCountYetIsRemindedOf() {
         assertEquals(true, remind())
@@ -41,6 +43,8 @@ class MoveRuleTest {
         assertEquals(false, remind(undisturbed = false))
         // The night Zdrowie keeps quiet in
         assertEquals(false, remind(night = true))
+        // Someone works out: they are moving, whatever the counter says
+        assertEquals(false, remind(workingOut = true))
     }
 
     @Test fun noAlarmIsSetForAReminderTheNightHoldsBack() {

@@ -39,9 +39,49 @@ object Format {
     /** A distance of [mm] millimetres as its number and its unit, for where the two are set in different sizes: "4,3" and "km". */
     fun distanceParts(mm: Long, locale: Locale): Pair<String, String> {
         val miles = miles(locale)
-        val unit = MeasureFormat.getInstance(locale, MeasureFormat.FormatWidth.SHORT).getUnitDisplayName(if (miles) MeasureUnit.MILE else MeasureUnit.KILOMETER)
-        return decimal(mm / (if (miles) MM_PER_MILE else MM_PER_KM), locale) to unit
+        return decimal(mm / (if (miles) MM_PER_MILE else MM_PER_KM), locale) to unit(if (miles) MeasureUnit.MILE else MeasureUnit.KILOMETER, locale)
     }
+
+    /** A workout's way of [mm] millimetres as its number and its unit, to the hundredth: "4,61" and "km" (design SPEC §4.2). */
+    fun wayParts(mm: Long, locale: Locale): Pair<String, String> {
+        val miles = miles(locale)
+        val number = NumberFormat.getInstance(locale).apply {
+            minimumFractionDigits = 2
+            maximumFractionDigits = 2
+        }.format(mm / (if (miles) MM_PER_MILE else MM_PER_KM))
+        return number to unit(if (miles) MeasureUnit.MILE else MeasureUnit.KILOMETER, locale)
+    }
+
+    /** The same as one, the number and the unit never parted: "4,61 km". */
+    fun way(mm: Long, locale: Locale): String = wayParts(mm, locale).let { it.first + NO_BREAK + it.second }
+
+    /**
+     * How long a kilometre – a mile where the way is measured in them – takes at [speed] millimetres a second, "10:56";
+     * null for standing, or next to it: a pace of an hour says nothing.
+     */
+    fun pace(speed: Int, locale: Locale): String? {
+        if (speed <= 0) return null
+        val ms = ((if (miles(locale)) MM_PER_MILE else MM_PER_KM) * 1000 / speed).toLong()
+        return if (ms < SLOWEST_MS) clock(ms) else null
+    }
+
+    /** A speed of [speed] millimetres a second as its number and its unit: "9,4" and "km/h". */
+    fun speedParts(speed: Int, locale: Locale): Pair<String, String> {
+        val miles = miles(locale)
+        val number = NumberFormat.getInstance(locale).apply {
+            minimumFractionDigits = 1
+            maximumFractionDigits = 1
+        }.format(speed * 3600.0 / (if (miles) MM_PER_MILE else MM_PER_KM))
+        return number to unit(if (miles) MeasureUnit.MILE_PER_HOUR else MeasureUnit.KILOMETER_PER_HOUR, locale)
+    }
+
+    /** A climb of [mm] millimetres as its number and its unit, in whole metres, or feet: "29" and "m". */
+    fun climbParts(mm: Long, locale: Locale): Pair<String, String> {
+        val miles = miles(locale)
+        return number((mm / (if (miles) MM_PER_FOOT else MM_PER_M)).toLong(), locale) to unit(if (miles) MeasureUnit.FOOT else MeasureUnit.METER, locale)
+    }
+
+    private fun unit(unit: MeasureUnit, locale: Locale): String = MeasureFormat.getInstance(locale, MeasureFormat.FormatWidth.SHORT).getUnitDisplayName(unit)
 
     /** A number with one digit after the point at most: "78", "78,5". */
     fun decimal(value: Double, locale: Locale): String = NumberFormat.getInstance(locale).apply {
@@ -72,6 +112,13 @@ object Format {
     /** An energy of [calories] in whole kilocalories with its [unit], the two never parted: "210 kcal". */
     fun kcal(calories: Long, locale: Locale, unit: String): String = number(Energy.kcal(calories), locale) + NO_BREAK + unit
 
+    /** A length of time of [ms] as a clock counts it: "4:05", "1:02:14". Whole seconds. */
+    fun clock(ms: Long): String {
+        val seconds = ms / 1000
+        val (h, m, s) = Triple(seconds / 3600, seconds / 60 % 60, seconds % 60)
+        return if (h > 0) String.format(Locale.ROOT, "%d:%02d:%02d", h, m, s) else String.format(Locale.ROOT, "%d:%02d", m, s)
+    }
+
     /**
      * [text] with nothing to break it at: a value and its unit, or a count and what it counts, stay on one line where
      * several of them are joined into a row's second line – "8 500 kroków, 10 godz." breaks after the comma, not
@@ -90,4 +137,9 @@ object Format {
     private const val NO_BREAK = '\u00A0'
     private const val MM_PER_KM = 1_000_000.0
     private const val MM_PER_MILE = 1_609_344.0
+    private const val MM_PER_M = 1_000.0
+    private const val MM_PER_FOOT = 304.8
+
+    /** A kilometre, or a mile, in more than an hour is no pace. */
+    private const val SLOWEST_MS = 3_600_000L
 }

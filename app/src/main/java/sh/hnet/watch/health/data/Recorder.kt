@@ -14,8 +14,11 @@ val Day.moved: Boolean get() = hoursGoal > 0 && hours >= hoursGoal
 /** Whether the day's active energy reached the goal it had. */
 val Day.burned: Boolean get() = energyGoal > 0 && energy >= energyGoal * Energy.CAL_PER_KCAL
 
-/** The steps of an hour, the way they made, in millimetres, and the active energy they took, in calories. */
-data class Sum(val steps: Int, val distance: Long, val energy: Long = 0)
+/** The steps of an hour, the way they made, in millimetres, the active energy it took, in calories, and for how many seconds of it a workout ran. */
+data class Sum(val steps: Int, val distance: Long, val energy: Long = 0, val workoutSeconds: Int = 0)
+
+/** The steps one writing adds to a minute, the way they make by the step length, in millimetres, and how many of them were made in a workout. */
+data class Walked(val minute: Long, val steps: Int, val distance: Long, val workoutSteps: Int = 0)
 
 /**
  * A run of days for a chart: [days], oldest first, the empty ones included; [counted] of them – the latest – are
@@ -48,18 +51,55 @@ object Recorder {
     /** The day [minute] belongs to in [zone]: days since 1970 there. */
     fun dayOf(minute: Long, zone: ZoneId): Long = Instant.ofEpochSecond(minute * MINUTE_S).atZone(zone).toLocalDate().toEpochDay()
 
-    /** [steps] as rows: with the distance [strideMm] gives each minute. */
-    fun minutes(steps: List<MinuteSteps>, strideMm: Int): List<Minute> = steps.map { Minute(it.minute, it.steps, it.steps.toLong() * strideMm) }
+    /** [steps] made in no workout and those made in one ([ofWorkout]), minute by minute, with the distance [strideMm] gives them. */
+    fun walked(steps: List<MinuteSteps>, strideMm: Int, ofWorkout: List<MinuteSteps> = emptyList()): List<Walked> {
+        val own = steps.groupingBy { it.minute }.fold(0) { sum, it -> sum + it.steps }
+        val inWorkout = ofWorkout.groupingBy { it.minute }.fold(0) { sum, it -> sum + it.steps }
+        return (own.keys + inWorkout.keys).sorted().map { minute ->
+            val all = (own[minute] ?: 0) + (inWorkout[minute] ?: 0)
+            Walked(minute, all, all.toLong() * strideMm, inWorkout[minute] ?: 0)
+        }
+    }
 
     /**
-     * What [minutes] add to their days in [zone], days in order, each with the goals of now: [goal] steps,
-     * [hoursGoal] hours on the move and [energyGoal] kilocalories. The hours and the energy aren't added up here:
-     * they are worked out from all of a day's or a minute's steps where the day is written.
+     * A minute as it stands once steps ([added]) or a workout's part of it ([workout]) are written, where it stood as
+     * [had] has it. A workout says once what it was to a minute, and two may share one: the second begun right after
+     * the first (review). It says itself how far it went and what it took: only the steps made outside of it make
+     * the way by the step length ([Walked.distance]) and take energy by it – nothing is counted twice. The energy is
+     * worked out from all the minute's steps together – whether it was a minute of running shows only in their sum –,
+     * those of the workout taken off in proportion, and is never less than the minute had ([Energy.grown]).
      */
-    fun days(minutes: List<Minute>, zone: ZoneId, goal: Int, hoursGoal: Int, energyGoal: Int): List<Day> = minutes
-        .groupBy { dayOf(it.minute, zone) }
-        .toSortedMap()
-        .map { (day, of) -> Day(day, of.sumOf { it.steps }, of.sumOf { it.distance }, goal, hoursGoal = hoursGoal, energyGoal = energyGoal) }
+    fun minute(minute: Long, had: Minute?, added: Walked?, workout: WorkoutMinute?, weightG: Int): Minute {
+        val steps = (had?.steps ?: 0) + (added?.steps ?: 0)
+        val walked = (had?.walked ?: 0) + (added?.distance ?: 0)
+        val workoutSteps = (had?.workoutSteps ?: 0) + (added?.workoutSteps ?: 0)
+        val workoutDistance = (had?.workoutDistance ?: 0) + (workout?.distance ?: 0)
+        val workoutEnergy = (had?.workoutEnergy ?: 0) + (workout?.energy ?: 0)
+        fun outside(value: Long): Long = if (workoutSteps == 0) value else value * (steps - workoutSteps).coerceAtLeast(0) / steps
+        return Minute(
+            minute = minute,
+            steps = steps,
+            distance = workoutDistance + outside(walked),
+            energy = Energy.grown(had?.energy ?: 0, workoutEnergy + outside(Energy.active(steps, walked, weightG))),
+            walked = walked,
+            workoutSteps = workoutSteps,
+            workoutSeconds = (had?.workoutSeconds ?: 0) + (workout?.seconds ?: 0),
+            workoutDistance = workoutDistance,
+            workoutEnergy = workoutEnergy,
+        )
+    }
+
+    /**
+     * The days in [zone] that [walked] and the [workout]'s minutes lie in, in order, each with its steps among them
+     * and the goals of now: [goal] steps, [hoursGoal] hours on the move and [energyGoal] kilocalories. The way, the
+     * hours and the energy aren't added up here: they are worked out from all of a day's or a minute's where the day
+     * is written.
+     */
+    fun days(walked: List<Walked>, workout: List<WorkoutMinute>, zone: ZoneId, goal: Int, hoursGoal: Int, energyGoal: Int): List<Day> =
+        (walked + workout.map { Walked(it.minute, 0, 0) })
+            .groupBy { dayOf(it.minute, zone) }
+            .toSortedMap()
+            .map { (day, of) -> Day(day, of.sumOf { it.steps }, 0, goal, hoursGoal = hoursGoal, energyGoal = energyGoal) }
 
     /** The first minute of [day] in [zone], and the first of the day after: a day there may have 23 or 25 hours. */
     fun minutesOf(day: Long, zone: ZoneId): LongRange {
@@ -77,20 +117,19 @@ object Recorder {
      * within the hour, which moving about a home never is: after a morning of 380 steps no hour counted and none
      * was on its way (owner, 21 Dec 2026). The next one, Fitbit's 250 steps, turned out a marathon at home: ten
      * minutes of cleaning didn't make it. 100 are about a minute of walking (owner, 22 Dec 2026).
+     *
+     * An hour also counts with [MOVE_WORKOUT_S] of a workout, its pauses left out (owner's D161): on a horse, on a
+     * bicycle or with weights nobody walks, and nobody is still.
      */
-    fun hoursOnTheMove(minutes: List<Minute>, zone: ZoneId): Set<Int> = hoursOnTheMove(stepsByHour(minutes, zone))
+    fun hoursOnTheMove(minutes: List<Minute>, zone: ZoneId): Set<Int> = hoursOnTheMove(byHour(minutes, zone))
 
-    /** The same from the steps each hour of the clock has ([stepsByHour]). */
-    fun hoursOnTheMove(steps: List<Int>): Set<Int> = steps.withIndex().filter { it.value >= MOVE_STEPS }.mapTo(LinkedHashSet()) { it.index }
+    /** The same from what each hour of the clock holds ([byHour]). */
+    fun hoursOnTheMove(hours: List<Sum>): Set<Int> = hours.withIndex().filter { onTheMove(it.value) }.mapTo(LinkedHashSet()) { it.index }
 
-    /** The steps each hour of the clock, 0 to 23 in [zone], has among [minutes]. */
-    fun stepsByHour(minutes: List<Minute>, zone: ZoneId): List<Int> {
-        val steps = IntArray(HOURS)
-        for (minute in minutes) steps[Instant.ofEpochSecond(minute.minute * MINUTE_S).atZone(zone).hour] += minute.steps
-        return steps.asList()
-    }
+    fun onTheMove(hour: Sum): Boolean = hour.steps >= MOVE_STEPS || hour.workoutSeconds >= MOVE_WORKOUT_S
 
     const val MOVE_STEPS = 100
+    const val MOVE_WORKOUT_S = 600
 
     /** The hours on the move a day is to have, unless another goal is chosen (design SPEC §3.5). */
     const val DEFAULT_GOAL_HOURS = 10
@@ -102,13 +141,15 @@ object Recorder {
         val steps = IntArray(HOURS)
         val distance = LongArray(HOURS)
         val energy = LongArray(HOURS)
+        val workout = IntArray(HOURS)
         for (minute in minutes) {
             val hour = Instant.ofEpochSecond(minute.minute * MINUTE_S).atZone(zone).hour
             steps[hour] += minute.steps
             distance[hour] += minute.distance
             energy[hour] += minute.energy
+            workout[hour] += minute.workoutSeconds
         }
-        return List(HOURS) { Sum(steps[it], distance[it], energy[it]) }
+        return List(HOURS) { Sum(steps[it], distance[it], energy[it], workout[it]) }
     }
 
     /**

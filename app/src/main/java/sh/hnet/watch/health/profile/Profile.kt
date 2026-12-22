@@ -124,6 +124,8 @@ data class ProfileValues(
     val measuredStrideDay: Long,
     /** How many measurements that median is taken of. */
     val measurements: Int,
+    /** The length of a running step, measured with GPS in the last run that was long enough; 0 before any. */
+    val measuredRunMm: Int,
     /** The day the watch last turned GPS on by itself to measure the step length; 0 before any. At most one such attempt a day. */
     val attemptDay: Long,
     /** The profile was shown for filling in, the first time Health opened (design SPEC §3.5: asked once). */
@@ -143,6 +145,12 @@ data class ProfileValues(
 
     /** The step length steps are turned into distance with now: a measured one counts only while "automatic" is chosen. */
     val strideMm: Int get() = Stride.inUse(this[ProfileNumber.STRIDE_MM], if (autoCalibration) measuredStrideMm else 0, this[ProfileNumber.HEIGHT_CM], sex == Sex.FEMALE)
+
+    /**
+     * The length of a running step, in millimetres: the measured one, else a third more than a walking one – what a
+     * jog of about nine kilometres an hour makes of it. A start, not a measurement, as [Stride.fromHeight] is.
+     */
+    val runStrideMm: Int get() = measuredRunMm.takeIf { it > 0 } ?: (strideMm * 4 / 3)
 
     /** Where the step length in use comes from: with "automatic" the height's until there is a measurement. */
     val strideSource: StrideSource
@@ -207,6 +215,7 @@ class Profile(private val context: Context) {
             measuredStrideMm = prefs[MEASURED_STRIDE] ?: 0,
             measuredStrideDay = prefs[MEASURED_STRIDE_DAY] ?: 0,
             measurements = measurements(prefs[MEASURED_STRIDES]).size,
+            measuredRunMm = prefs[MEASURED_RUN] ?: 0,
             attemptDay = prefs[ATTEMPT_DAY] ?: 0,
             asked = prefs[ASKED] ?: false,
         )
@@ -236,6 +245,11 @@ class Profile(private val context: Context) {
             it[MEASURED_STRIDE] = StrideMeasure.median(kept)
             it[MEASURED_STRIDE_DAY] = day
         }
+    }
+
+    /** The length of a running step as a run has just measured it. */
+    suspend fun setMeasuredRun(mm: Int) {
+        context.profileStore.edit { it[MEASURED_RUN] = mm }
     }
 
     /** The watch turned GPS on by itself on [day] to measure the step length: not again that day, whatever came of it. */
@@ -323,6 +337,7 @@ class Profile(private val context: Context) {
         /** The measurements the median is taken of, oldest first, in millimetres with commas between. */
         val MEASURED_STRIDES = stringPreferencesKey("measured_strides")
         val ATTEMPT_DAY = longPreferencesKey("calibration_attempt_day")
+        val MEASURED_RUN = intPreferencesKey("measured_run_mm")
 
         /** How many measurements are remembered. */
         const val MEASUREMENTS = 5

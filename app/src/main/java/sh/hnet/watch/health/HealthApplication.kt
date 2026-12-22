@@ -40,6 +40,7 @@ import sh.hnet.watch.health.data.Ledger
 import sh.hnet.watch.health.data.Congrats
 import sh.hnet.watch.health.data.Recorder
 import sh.hnet.watch.health.data.StepDao
+import sh.hnet.watch.health.data.WorkoutMinute
 import sh.hnet.watch.health.heart.HeartRate
 import sh.hnet.watch.health.move.MoveReminder
 import sh.hnet.watch.health.move.Wrist
@@ -55,6 +56,9 @@ import sh.hnet.watch.health.provider.OptionsProvider
 import sh.hnet.watch.health.steps.StepLedger
 import sh.hnet.watch.health.steps.StepReading
 import sh.hnet.watch.health.steps.StepSensor
+import sh.hnet.watch.health.steps.MinuteSteps
+import sh.hnet.watch.health.workout.Motion
+import sh.hnet.watch.health.workout.Workouts
 import java.time.ZoneId
 
 /**
@@ -93,6 +97,12 @@ class HealthApplication : Application() {
     var heartRate: HeartRate? = null
         private set
 
+    private val openedWorkouts = MutableStateFlow<Workouts?>(null)
+
+    /** The workouts: the one under way, and how one is begun. There once the storage is open. */
+    val allWorkouts: StateFlow<Workouts?> = openedWorkouts.asStateFlow()
+    val workouts: Workouts? get() = openedWorkouts.value
+
     /** The user's storage: there once the watch has been unlocked since its start; null before. */
     val stores: StateFlow<Store?> = opened.asStateFlow()
     val store: Store? get() = opened.value
@@ -117,6 +127,9 @@ class HealthApplication : Application() {
     private class Goal(val which: Which, val value: Int) : Work {
         enum class Which { STEPS, HOURS, ENERGY }
     }
+
+    /** A workout's part of the minutes it ran in, for the day; [done] hears whether it was written. */
+    private class OfWorkout(val minutes: List<WorkoutMinute>, val done: CompletableDeferred<Boolean>) : Work
 
     /** The counter has handed over what it held: whoever waited for that ([settle]) hears it once those steps are written. */
     private class Handed(val waiting: List<Waiter>) : Work
@@ -143,10 +156,14 @@ class HealthApplication : Application() {
             this,
             onReadings = { readings ->
                 work.trySend(Steps(readings))
-                // The same steps for the calibration: they tell it when a walk is under way, and are what it measures by
-                opened.value?.calibration?.steps(readings)
+                workouts?.steps(readings)
+                // The same steps for the calibration: they tell it when a walk is under way, and are what it measures by.
+                // Not what the counter counts on a horse or a bicycle: no step is that long (owner's D160)
+                val walked = workouts?.let { of -> readings.filter { of.motionAt(it.elapsed) != Motion.CARRIED } } ?: readings
+                if (walked.isNotEmpty()) opened.value?.calibration?.steps(walked)
             },
             onKnown = { until ->
+                workouts?.stepsKnown(until)
                 opened.value?.calibration?.stepsKnown(until)
                 // After the readings the counter just gave, in the same queue: answered once those are written. Only
                 // who waited already when the counter was asked: an earlier request's answer leaves out the steps
@@ -209,6 +226,8 @@ class HealthApplication : Application() {
             wrist.start()
             moveReminder = MoveReminder(this@HealthApplication, opened, wrist).also { it.start() }
             heartRate = HeartRate(this@HealthApplication, opened, wrist).also { it.start() }
+            // Before the first steps are written: a workout the app stopped in the middle of has its part in them
+            openedWorkouts.value = Workouts(this@HealthApplication, opened).also { it.start() }
             record(opened)
         }
     }
@@ -243,6 +262,23 @@ class HealthApplication : Application() {
         settling -= waiter
     }
 
+    /** Has the counter hand over the steps it holds, without having them written at once: for a workout, which counts them itself. False when there is no answer to wait for. */
+    fun askForSteps(): Boolean {
+        listen()
+        return sensor.flush()
+    }
+
+    /**
+     * Writes a workout's part of the minutes it ran in into their day ([Recorder.minute]): done by the job that
+     * writes the steps, in its turn. False if it couldn't be done.
+     */
+    suspend fun writeWorkout(minutes: List<WorkoutMinute>): Boolean {
+        val done = CompletableDeferred<Boolean>()
+        work.trySend(OfWorkout(minutes, done))
+        hurry.trySend(Unit)
+        return done.await()
+    }
+
     /** A screen shows the steps from now until [unwatch]: they are brought as they are made. */
     fun watch() {
         watchers.update { it + 1 }
@@ -258,6 +294,8 @@ class HealthApplication : Application() {
      * the counter still holds, not those of a batch that couldn't be written. False if it couldn't be done.
      */
     suspend fun forgetAll(): Boolean {
+        // A workout that is over is among what goes, not written once more after it (review)
+        workouts?.finish()
         val done = CompletableDeferred<Boolean>()
         work.trySend(Forget(SystemClock.elapsedRealtime(), done))
         hurry.trySend(Unit)
@@ -274,6 +312,8 @@ class HealthApplication : Application() {
         var ledger: StepLedger? = null
         // Steps made until then (elapsedRealtime) are forgotten: the counter may still hand some over
         var forgottenAt = Long.MIN_VALUE
+        // … and the minutes up to this one (since 1970): a workout may have parts of them still to be written (review)
+        var forgottenMinute = 0L
         while (true) {
             val batch = ArrayList<StepReading>()
             // What isn't steps ends the gathering: the steps that came before it are written first, then it is done;
@@ -292,10 +332,30 @@ class HealthApplication : Application() {
                 }
                 next = if (then == null) work.tryReceive().getOrNull() else null
             }
-            if (batch.isNotEmpty()) ledger = write(store, dao, ledger, batch, forgottenAt)
+            val ended = workouts?.undecidedSince
+            if (ended != null && batch.any { it.elapsed >= ended }) {
+                // A workout is over and may still be gone on with: whose the steps made since are is known in a moment (review)
+                val before = batch.takeWhile { it.elapsed < ended }
+                if (before.isNotEmpty()) ledger = write(store, dao, ledger, before, forgottenAt)
+                workouts?.decided()
+                ledger = write(store, dao, ledger, batch.drop(before.size), forgottenAt)
+            } else if (batch.isNotEmpty()) {
+                ledger = write(store, dao, ledger, batch, forgottenAt)
+            }
             when (val asked = then) {
                 // Whoever waited for the counter's steps to be written is told
                 is Handed -> asked.waiting.forEach { it.done.complete(Unit) }
+                is OfWorkout -> asked.done.complete(
+                    try {
+                        written(store, dao, emptyList(), emptyList(), asked.minutes.filter { it.minute > forgottenMinute }, null)
+                        true
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Workout's minutes not written: ${e.javaClass.simpleName}")
+                        false
+                    },
+                )
                 is Goal -> try {
                     val today = Recorder.dayOf(System.currentTimeMillis() / StepLedger.MINUTE_MS, ZoneId.systemDefault())
                     dao.changeGoal(today) { day ->
@@ -327,6 +387,7 @@ class HealthApplication : Application() {
                     }
                     if (forgotten) {
                         forgottenAt = asked.at
+                        forgottenMinute = (System.currentTimeMillis() - SystemClock.elapsedRealtime() + asked.at) / StepLedger.MINUTE_MS
                         contentResolver.notifyChange(HealthProvider.URI, null)
                         StepsDataSource.changed(this)
                         // What the cards on the list say is of a day that is no longer there
@@ -359,43 +420,24 @@ class HealthApplication : Application() {
             // One step is lost to it, once
             val base = if (forgottenAt != Long.MIN_VALUE && (current.lastElapsed ?: Long.MIN_VALUE) <= forgottenAt) kept.take(1) else emptyList()
             if (base.isNotEmpty()) current.take(base, startedAt, now)
-            val steps = current.take(kept.drop(base.size), startedAt, now)
-            val count = current.lastCount ?: return current
-            val profile = store.profile.now()
-            val minutes = Recorder.minutes(steps, profile.strideMm)
-            val zone = ZoneId.systemDefault()
-            val today = Recorder.dayOf(System.currentTimeMillis() / StepLedger.MINUTE_MS, zone)
-            val earned = dao.add(
-                minutes,
-                Recorder.days(minutes, zone, profile[ProfileNumber.GOAL_STEPS], profile[ProfileNumber.GOAL_HOURS], profile.energyGoalKcal),
-                Ledger(count = count, elapsed = current.lastElapsed ?: 0),
-                Recorder.keptFrom(System.currentTimeMillis() / StepLedger.MINUTE_MS),
-                zone,
-                profile.weightForEnergyG,
-                today,
-            )
-            if (steps.isNotEmpty()) contentResolver.notifyChange(HealthProvider.URI, null)
-            // Goals reached with these steps: congratulated once – they are marked already –, unless congratulations are turned off.
-            // When: the last of today's minutes these steps were made in, which may be a while ago – the counter
-            // hands over what it held while the watch slept. Whatever goes wrong in the telling is its own matter:
-            // the steps are written (review)
-            var goalTold = false
-            if (earned != null && profile.congratulations) {
-                try {
-                    val at = minutes.filter { Recorder.dayOf(it.minute, zone) == today }.maxOf { it.minute } * StepLedger.MINUTE_MS
-                    val moments = Congrats.moments(Congrats.due(earned))
-                    val told = congratulator.congratulate(moments, CongratsGoals(earned), at, quiet = profile.quietNights && Night.at(LocalTime.now(zone)))
-                    // The day's goal of hours – alone, or as the last of the three – is what a reminded hour's own
-                    // congratulation gives way to
-                    goalTold = told && (Congrats.Moment.MOVE in moments || Congrats.Moment.ALL in moments)
-                } catch (e: Exception) {
-                    Log.w(TAG, "Congratulation not told: ${e.javaClass.simpleName}")
+            val steps = ArrayList<MinuteSteps>()
+            val ofWorkout = ArrayList<MinuteSteps>()
+            // In the order they were made, stretch by stretch: a workout's steps are known for its own, and those the
+            // counter counts on a horse, a bicycle, wheels or skis are none – accounted for, and not written (owner's D160)
+            var rest: List<StepReading> = kept.drop(base.size)
+            while (rest.isNotEmpty()) {
+                val motion = workouts?.motionAt(rest.first().elapsed)
+                val stretch = rest.takeWhile { workouts?.motionAt(it.elapsed) == motion }
+                val taken = current.take(stretch, startedAt, now)
+                when (motion) {
+                    null -> steps += taken
+                    Motion.ON_FOOT, Motion.IN_PLACE -> ofWorkout += taken
+                    Motion.CARRIED -> Unit
                 }
+                rest = rest.drop(stretch.size)
             }
-            // An hour reminded of may count now
-            if (steps.isNotEmpty()) moveReminder?.onWritten(goalTold)
-            // A watch face that shows the steps asks for them again
-            if (steps.isNotEmpty()) StepsDataSource.changed(this)
+            val count = current.lastCount ?: return current
+            written(store, dao, steps, ofWorkout, emptyList(), Ledger(count = count, elapsed = current.lastElapsed ?: 0))
             return current
         } catch (e: CancellationException) {
             throw e
@@ -412,6 +454,51 @@ class HealthApplication : Application() {
                 before?.let { StepLedger(it.first, it.second) }
             }
         }
+    }
+
+    /**
+     * Writes steps – [steps], and those made in a workout, [ofWorkout] – and a workout's own part of its minutes
+     * ([workout]) into their minutes and days, the [ledger] with them (null: it hasn't moved), and tells of what came
+     * of it: goals reached, an hour that counts now, faces and screens that show the day.
+     */
+    private suspend fun written(store: Store, dao: StepDao, steps: List<MinuteSteps>, ofWorkout: List<MinuteSteps>, workout: List<WorkoutMinute>, ledger: Ledger?) {
+        val profile = store.profile.now()
+        val walked = Recorder.walked(steps, profile.strideMm, ofWorkout)
+        val zone = ZoneId.systemDefault()
+        val today = Recorder.dayOf(System.currentTimeMillis() / StepLedger.MINUTE_MS, zone)
+        val earned = dao.add(
+            walked,
+            workout,
+            Recorder.days(walked, workout, zone, profile[ProfileNumber.GOAL_STEPS], profile[ProfileNumber.GOAL_HOURS], profile.energyGoalKcal),
+            ledger,
+            Recorder.keptFrom(System.currentTimeMillis() / StepLedger.MINUTE_MS),
+            zone,
+            profile.weightForEnergyG,
+            today,
+        )
+        if (walked.isEmpty() && workout.isEmpty()) return
+        contentResolver.notifyChange(HealthProvider.URI, null)
+        // Goals reached with this: congratulated once – they are marked already –, unless congratulations are turned off.
+        // When: the last of today's minutes it was made in, which may be a while ago – the counter
+        // hands over what it held while the watch slept. Whatever goes wrong in the telling is its own matter:
+        // the steps are written (review)
+        var goalTold = false
+        if (earned != null && profile.congratulations) {
+            try {
+                val at = (walked.map { it.minute } + workout.map { it.minute }).filter { Recorder.dayOf(it, zone) == today }.max() * StepLedger.MINUTE_MS
+                val moments = Congrats.moments(Congrats.due(earned))
+                val told = congratulator.congratulate(moments, CongratsGoals(earned), at, quiet = profile.quietNights && Night.at(LocalTime.now(zone)))
+                // The day's goal of hours – alone, or as the last of the three – is what a reminded hour's own
+                // congratulation gives way to
+                goalTold = told && (Congrats.Moment.MOVE in moments || Congrats.Moment.ALL in moments)
+            } catch (e: Exception) {
+                Log.w(TAG, "Congratulation not told: ${e.javaClass.simpleName}")
+            }
+        }
+        // An hour reminded of may count now
+        moveReminder?.onWritten(goalTold)
+        // A watch face that shows the steps asks for them again
+        if (walked.isNotEmpty()) StepsDataSource.changed(this)
     }
 
     private suspend fun ledger(dao: StepDao): StepLedger = dao.ledger().let { StepLedger(it?.count, it?.elapsed) }

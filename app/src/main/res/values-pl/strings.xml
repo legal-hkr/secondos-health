@@ -113,4 +113,53 @@
     <string name="label_resting">Spoczynkowe</string>
     <string name="label_highest">Najwyższe</string>
     <string name="label_lowest">Najniższe</string>
+
+    <!-- Trening (design SPEC §4): the kinds of workouts, the pages of one under way, its summary and the history -->
+    <string name="app_workout">Trening</string>
+    <string name="kind_walk">Marsz</string>
+    <string name="kind_run">Bieg</string>
+    <string name="kind_hike">Wędrówka</string>
+    <string name="kind_bike">Rower</string>
+    <string name="kind_strength">Trening siłowy</string>
+    <string name="kind_riding">Jazda konna</string>
+    <string name="kind_treadmill">Bieżnia</string>
+    <string name="kind_indoor_bike">Rower stacjonarny</string>
+    <string name="kind_yoga">Joga</string>
+    <string name="kind_skating">Rolki</string>
+    <string name="kind_ice_skating">Łyżwy</string>
+    <string name="kind_skiing">Narty</string>
+    <string name="kind_other">Inny</string>
+    <string name="button_history">Historia</string>
+    <string name="button_cancel">Anuluj</string>
+    <string name="button_pause">Wstrzymaj</string>
+    <string name="button_finish">Zakończ</string>
+    <string name="button_resume">Wznów</string>
+    <string name="label_paused">Wstrzymany</string>
+    <string name="label_zone">Strefa %d</string>
+    <string name="label_pace">Tempo</string>
+    <string name="label_speed">Prędkość</string>
+    <string name="label_elevation_gain">Przewyższenie</string>
+    <string name="label_floors">Piętra</string>
+    <string name="value_avg_best">śr.: %1$s, najl.: %2$s</string>
+    <string name="value_avg_max">śr.: %1$s, maks.: %2$s</string>
+    <string name="label_this_week">W tym tygodniu: %s</string>
+    <string name="duration_h_min">%1$d godz. %2$d min</string>
+    <string name="title_delete_workout">Usunąć trening?</string>
+    <string name="msg_delete_workout">%s. Tej operacji nie można cofnąć.</string>
+    <string name="button_delete">Usuń</string>
+    <plurals name="count_workouts">
+        <item quantity="one">%d trening</item>
+        <item quantity="few">%d treningi</item>
+        <item quantity="many">%d treningów</item>
+        <item quantity="other">%d treningu</item>
+    </plurals>
+
+    <!-- Not in the handoff, to be reviewed: what the pages of a workout call their values to a screen reader; the text of its notification -->
+    <string name="label_no_workouts">Brak treningów</string>
+    <string name="label_time">Czas</string>
+    <string name="label_average_pace">Średnie tempo</string>
+    <string name="label_average_speed">Średnia prędkość</string>
+    <string name="notif_workout_heart">Tętno: %s</string>
+    <string name="notif_workout_distance">Dystans: %s</string>
+    <string name="notif_workout_heart_distance">%1$s, dystans: %2$s</string>
 </resources>

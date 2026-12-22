@@ -131,6 +131,7 @@ class HealthProvider : ContentProvider() {
         val numbers = args?.contains("--values") == true
         store.calibration.dump(writer, numbers)
         app.heartRate?.dump(writer)
+        app.workouts?.dump(writer, numbers)
         if (!numbers) return
         // What the counter still holds isn't written yet (it hands steps over every few minutes): asked for now, it
         // is there when this is run again
@@ -167,7 +168,9 @@ class HealthProvider : ContentProvider() {
     /** The quarters of an hour that are over, of the minutes still kept, as the minutes have them now. */
     private suspend fun closedQuarters(dao: StepDao): List<Quarter> {
         val now = System.currentTimeMillis() / StepLedger.MINUTE_MS
-        return dao.quarters(from = Recorder.keptFrom(now), until = Recorder.quarterOf(now))
+        // A workout's minutes are written a little after they are over: until then their quarter isn't closed
+        val until = minOf(now, (context?.applicationContext as? HealthApplication)?.workouts?.writtenUntil ?: now)
+        return dao.quarters(from = Recorder.keptFrom(now), until = Recorder.quarterOf(until))
     }
 
     /** The heart rate's measurements the phone hasn't got, of the time the minutes are kept for. */

@@ -20,6 +20,9 @@ object Notices {
     /** "Gratulacje": a goal reached while the screen was off. */
     const val CONGRATULATIONS = "congratulations"
 
+    /** "Trening": the workout under way. It says where it stands and stirs nothing. */
+    const val WORKOUT = "workout"
+
     /**
      * The channel as it is to be: made again whenever something is posted – its name follows the language.
      * Default importance, so that the launcher shows them as it shows notifications, and one short stir instead of
@@ -34,6 +37,7 @@ object Notices {
                 setSound(null, null)
             },
         )
+        manager.createNotificationChannel(NotificationChannel(WORKOUT, context.getString(R.string.app_workout), NotificationManager.IMPORTANCE_LOW))
         // Asked for first: deleting writes the system's notification settings anew every time, also for a channel long gone
         for (id in LEGACY) if (manager.getNotificationChannel(id) != null) manager.deleteNotificationChannel(id)
     }

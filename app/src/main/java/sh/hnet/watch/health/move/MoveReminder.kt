@@ -163,10 +163,10 @@ class MoveReminder(private val app: HealthApplication, private val store: Health
         decided = hour
         val profile = store.values.value
         // Whether a reminder could come at all, whatever was walked: if not, the counter isn't even asked for its steps
-        if (!wanted(profile, now, hourSteps = 0, hours = 0, hoursGoal = 1)) return
+        if (!wanted(profile, now, hourCounts = false, hours = 0, hoursGoal = 1)) return
         app.settle()
         val day = store.database.steps().day(Recorder.dayOf(hour, now.zone))
-        if (!wanted(profile, now, steps(hour, now.zone), day?.hours ?: 0, day?.hoursGoal ?: profile[ProfileNumber.GOAL_HOURS])) return
+        if (!wanted(profile, now, counts(hour, now.zone), day?.hours ?: 0, day?.hoursGoal ?: profile[ProfileNumber.GOAL_HOURS])) return
         goalTold = false
         reminded = hour
         store.profile.setRemindedHour(hour)
@@ -174,14 +174,15 @@ class MoveReminder(private val app: HealthApplication, private val store: Health
     }
 
     /** [MoveRule.remind] with what the watch knows of itself this moment. */
-    private fun wanted(profile: ProfileValues, now: ZonedDateTime, hourSteps: Int, hours: Int, hoursGoal: Int): Boolean = MoveRule.remind(
+    private fun wanted(profile: ProfileValues, now: ZonedDateTime, hourCounts: Boolean, hours: Int, hoursGoal: Int): Boolean = MoveRule.remind(
         on = profile.moveReminder,
-        hourSteps = hourSteps,
+        hourCounts = hourCounts,
         hours = hours,
         hoursGoal = hoursGoal,
         worn = wrist.worn,
         undisturbed = undisturbed(),
         night = profile.quietNights && Night.at(now.toLocalTime()),
+        workingOut = app.workouts?.underWay == true,
     )
 
     private fun undisturbed(): Boolean = notifications.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALL
@@ -197,7 +198,7 @@ class MoveReminder(private val app: HealthApplication, private val store: Health
         val zone = now.zone
         if (hourOf(now) != hour) {
             clear()
-        } else if (steps(hour, zone) >= Recorder.MOVE_STEPS) {
+        } else if (counts(hour, zone)) {
             val told = goalTold
             clear()
             store.profile.setRemindedHour(-hour)
@@ -223,13 +224,13 @@ class MoveReminder(private val app: HealthApplication, private val store: Health
     }
 
     /**
-     * The steps of the hour of the clock that begins with the minute [hour], as the day's hours are counted
-     * ([Recorder.stepsByHour]): by the clock in [zone] – the hour that comes twice when the clocks go back is one
+     * Whether the hour of the clock that begins with the minute [hour] is one on the move, as the day's hours are
+     * counted ([Recorder.byHour]): by the clock in [zone] – the hour that comes twice when the clocks go back is one
      * hour there, with the steps of both.
      */
-    private suspend fun steps(hour: Long, zone: ZoneId): Int {
+    private suspend fun counts(hour: Long, zone: ZoneId): Boolean {
         val minutes = Recorder.minutesOf(Recorder.dayOf(hour, zone), zone)
-        return Recorder.stepsByHour(store.database.steps().minutes(minutes.first, minutes.last + 1), zone)[Instant.ofEpochSecond(hour * MINUTE_S).atZone(zone).hour]
+        return Recorder.onTheMove(Recorder.byHour(store.database.steps().minutes(minutes.first, minutes.last + 1), zone)[Instant.ofEpochSecond(hour * MINUTE_S).atZone(zone).hour])
     }
 
     private fun hourOf(time: ZonedDateTime): Long = time.truncatedTo(ChronoUnit.HOURS).toEpochSecond() / MINUTE_S

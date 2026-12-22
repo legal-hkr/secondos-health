@@ -13,9 +13,16 @@ import android.os.Vibrator
  * that is what is set.
  */
 object Stir {
-    fun once(context: Context) {
+    fun once(context: Context) = stir(context, Notices.STIR_MS)
+
+    /** Longer: the countdown is over, the workout runs (design SPEC §4.1). */
+    fun long(context: Context) = stir(context, LONG_MS)
+
+    private const val LONG_MS = 400L
+
+    private fun stir(context: Context, ms: Long) {
         val vibrator = context.getSystemService(Vibrator::class.java) ?: return
-        val effect = VibrationEffect.createOneShot(Notices.STIR_MS, VibrationEffect.DEFAULT_AMPLITUDE)
+        val effect = VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             vibrator.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_NOTIFICATION))
         } else {
