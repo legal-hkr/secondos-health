@@ -113,6 +113,7 @@ class HealthProvider : ContentProvider() {
         writer.println("Storage: open")
         val numbers = args?.contains("--values") == true
         store.calibration.dump(writer, numbers)
+        app.heartRate?.dump(writer)
         if (!numbers) return
         // What the counter still holds isn't written yet (it hands steps over every few minutes): asked for now, it
         // is there when this is run again

@@ -18,6 +18,7 @@ import androidx.room3.migration.AutoMigrationSpec
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import kotlinx.coroutines.flow.Flow
+import sh.hnet.watch.health.heart.HeartRule
 import java.time.ZoneId
 
 /**
@@ -97,6 +98,22 @@ object Kinds {
     fun adds(asked: Int, had: Int): Boolean = asked and had.inv() != 0
 }
 
+/**
+ * One measurement of the heart rate (LOGIKA §43): when, in seconds since 1970, the beats a minute, and whether it was
+ * taken at rest ([still]: no step in the minutes before it). [steady]: the sensor's readings agreed on it; one that
+ * isn't was shown to whoever asked for it and doesn't count in the day. Kept as long as the minutes.
+ */
+@Entity(tableName = "heart")
+data class Heart(@PrimaryKey val at: Long, val bpm: Int, val still: Boolean, val steady: Boolean = true)
+
+/**
+ * What a day's measurements of the heart rate came to: the [resting] one (0: too few taken at rest), the [lowest]
+ * and the [highest] with their times (seconds since 1970). The day as the watch's time zone had it when it was
+ * written. Kept for good, as the days.
+ */
+@Entity(tableName = "heartday")
+data class HeartDay(@PrimaryKey val day: Long, val resting: Int, val lowest: Int, val lowestAt: Long, val highest: Int, val highestAt: Long)
+
 /** A quarter of an hour's steps, distance and active energy, added up from its minutes. */
 data class Quarter(val quarter: Long, val steps: Int, val distance: Long, val energy: Long = 0)
 
@@ -174,6 +191,16 @@ interface StepDao {
     @Query("DELETE FROM day")
     suspend fun forgetDays()
 
+    @Query("DELETE FROM heart")
+    suspend fun forgetHeart()
+
+    /** The heart rate's measurements go with the minutes, also on a watch that measures it no more; [before]: a minute. */
+    @Query("DELETE FROM heart WHERE at < :before * 60")
+    suspend fun forgetHeartBefore(before: Long)
+
+    @Query("DELETE FROM heartday")
+    suspend fun forgetHeartDays()
+
     /**
      * "Usuń wszystkie dane" (SPEC §7.1): everything measured goes. The ledger stays: the counter's steps so far are
      * accounted for, and must not come back as new ones.
@@ -182,6 +209,8 @@ interface StepDao {
     suspend fun forgetAll() {
         forgetMinutes()
         forgetDays()
+        forgetHeart()
+        forgetHeartDays()
         // What the phone took are steps too. When it last took any is not, and stays
         forgetSent()
     }
@@ -298,7 +327,44 @@ interface StepDao {
         // What the phone took of minutes no longer kept has nothing left to be compared with. [forgetBefore] is a
         // quarter's first minute: a quarter goes whole, or it would be the phone's to get again, shrunken (review)
         forgetSentBefore(forgetBefore)
+        forgetHeartBefore(forgetBefore)
         return earned
+    }
+}
+
+@Dao
+interface HeartDao {
+    /** The measurements from [from] up to, not with, [until] (seconds since 1970), in order. */
+    @Query("SELECT * FROM heart WHERE at >= :from AND at < :until ORDER BY at")
+    suspend fun measured(from: Long, until: Long): List<Heart>
+
+    @Query("SELECT * FROM heart WHERE at >= :from AND at < :until ORDER BY at")
+    fun observe(from: Long, until: Long): Flow<List<Heart>>
+
+    @Query("SELECT * FROM heartday WHERE day >= :from AND day <= :to ORDER BY day")
+    fun observeDays(from: Long, to: Long): Flow<List<HeartDay>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun put(heart: Heart)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun put(day: HeartDay)
+
+    @Query("SELECT * FROM heartday WHERE day = :day")
+    suspend fun day(day: Long): HeartDay?
+
+    /** [before]: a minute (minutes since 1970). */
+    @Query("DELETE FROM heart WHERE at < :before * 60")
+    suspend fun forgetBefore(before: Long)
+
+    /** Adds a measurement, and works its day out anew from all the day has in [zone] ([HeartRule.day]). [forgetBefore]: the first minute still kept. */
+    @Transaction
+    suspend fun add(heart: Heart, zone: ZoneId, forgetBefore: Long) {
+        put(heart)
+        val day = Recorder.dayOf(heart.at / 60, zone)
+        val minutes = Recorder.minutesOf(day, zone)
+        HeartRule.day(day, measured(minutes.first * 60, (minutes.last + 1) * 60), day(day))?.let { put(it) }
+        forgetBefore(forgetBefore)
     }
 }
 
@@ -425,20 +491,23 @@ private fun markCongratulated(connection: SQLiteConnection) {
 }
 
 // 2: what the phone has taken (sent, sync); 3: a day's hours on the move and their goal; 4: active energy; 5: the goals
-// a day was congratulated for; 6: nothing new to keep – the hours on the move are counted by another rule
+// a day was congratulated for; 6: nothing new to keep – the hours on the move are counted by another rule; 7: the heart
+// rate (heart, heartday)
 @Database(
-    entities = [Minute::class, Day::class, Ledger::class, Sent::class, Sync::class],
-    version = 6,
+    entities = [Minute::class, Day::class, Ledger::class, Sent::class, Sync::class, Heart::class, HeartDay::class],
+    version = 7,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3, spec = HoursOfDays::class),
         AutoMigration(from = 3, to = 4, spec = EnergyOfMinutes::class),
         AutoMigration(from = 4, to = 5, spec = CongratulatedDays::class),
         AutoMigration(from = 5, to = 6, spec = HoursBySteps::class),
+        AutoMigration(from = 6, to = 7),
     ],
 )
 abstract class HealthDatabase : RoomDatabase() {
     abstract fun steps(): StepDao
+    abstract fun heart(): HeartDao
 
     companion object {
         /**

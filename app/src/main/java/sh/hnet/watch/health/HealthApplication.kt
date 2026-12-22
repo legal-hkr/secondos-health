@@ -39,6 +39,7 @@ import sh.hnet.watch.health.data.Ledger
 import sh.hnet.watch.health.data.Congrats
 import sh.hnet.watch.health.data.Recorder
 import sh.hnet.watch.health.data.StepDao
+import sh.hnet.watch.health.heart.HeartRate
 import sh.hnet.watch.health.move.MoveReminder
 import sh.hnet.watch.health.move.Wrist
 import sh.hnet.watch.health.notice.Night
@@ -83,6 +84,11 @@ class HealthApplication : Application() {
     /** The move reminder: there once the storage is open. */
     @Volatile
     var moveReminder: MoveReminder? = null
+        private set
+
+    /** The heart rate, measured now and then: there once the storage is open. */
+    @Volatile
+    var heartRate: HeartRate? = null
         private set
 
     /** The user's storage: there once the watch has been unlocked since its start; null before. */
@@ -199,6 +205,7 @@ class HealthApplication : Application() {
             // The reminder at ten to the hour, from now on
             wrist.start()
             moveReminder = MoveReminder(this@HealthApplication, opened, wrist).also { it.start() }
+            heartRate = HeartRate(this@HealthApplication, opened, wrist).also { it.start() }
             record(opened)
         }
     }
@@ -306,6 +313,7 @@ class HealthApplication : Application() {
                 }
                 is Forget -> {
                     val forgotten = try {
+                        heartRate?.forget(asked.at)
                         dao.forgetAll()
                         true
                     } catch (e: CancellationException) {

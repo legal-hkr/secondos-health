@@ -10,6 +10,7 @@ import kotlinx.coroutines.runBlocking
 import sh.hnet.watch.health.HealthApplication
 import sh.hnet.watch.health.profile.AUTO_CALIBRATION_KEY
 import sh.hnet.watch.health.profile.CONGRATULATIONS_KEY
+import sh.hnet.watch.health.profile.HEART_INTERVAL_KEY
 import sh.hnet.watch.health.profile.MOVE_REMINDER_KEY
 import sh.hnet.watch.health.profile.QUIET_NIGHTS_KEY
 import sh.hnet.watch.health.profile.ProfileNumber
@@ -21,7 +22,7 @@ import sh.hnet.watch.health.profile.Sex
  * the phone and the watch's backup by their keys, with nothing written for them in the bridge. `call` only, no rows:
  *
  * - [METHOD_GET]: every option, a [Bundle] each in [EXTRA_OPTIONS] with its [KEY] and its value – a [NUMBER] (0: not
- *   said), the [STRING] of the biological sex with the [STRINGS] it may be, the [BOOL] of the automatic calibration,
+ *   said; for the heart rate's interval: never), the [STRING] of the biological sex with the [STRINGS] it may be, the [BOOL] of the automatic calibration,
  *   of the congratulations, of the move reminder and of the quiet nights;
  * - [METHOD_SET]: the option named by the argument takes the value in the extras, if it is one it takes;
  * - [METHOD_WATCH]: what tells that an option changed – [URI], which the bridge follows anyway.
@@ -71,6 +72,10 @@ class OptionsProvider : ContentProvider() {
                     putString(KEY, QUIET_NIGHTS_KEY)
                     putBoolean(BOOL, values.quietNights)
                 }
+                options += Bundle().apply {
+                    putString(KEY, HEART_INTERVAL_KEY)
+                    putLong(NUMBER, values.heartInterval.toLong())
+                }
                 Bundle().apply { putParcelableArrayList(EXTRA_OPTIONS, options) }
             }
             METHOD_SET -> {
@@ -102,6 +107,7 @@ class OptionsProvider : ContentProvider() {
                         } else {
                             false
                         }
+                        HEART_INTERVAL_KEY -> profile.setHeartInterval(extras.getLong(NUMBER, Long.MIN_VALUE))
                         else -> {
                             val number = arg?.let { ProfileNumber.of(it) }
                             // A value of another kind is no number: not "nothing said", which a 0 would be (review)

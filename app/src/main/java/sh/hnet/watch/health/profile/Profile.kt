@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.map
 import sh.hnet.watch.health.calibration.StrideMeasure
 import sh.hnet.watch.health.data.Energy
 import sh.hnet.watch.health.data.Recorder
+import sh.hnet.watch.health.heart.HeartRule
 import java.io.IOException
 import java.time.Year
 
@@ -88,6 +89,9 @@ const val MOVE_REMINDER_KEY = "health_move_reminder"
 /** Whether a goal reached is congratulated – the moment on screen and the notification (owner, 21 Dec 2026: it can be turned off). On unless turned off. For good, as the other keys. */
 const val CONGRATULATIONS_KEY = "health_congratulations"
 
+/** How often the watch measures the heart rate by itself, in minutes – one of [HeartRule.INTERVALS], 0: never (design SPEC §3.6). */
+const val HEART_INTERVAL_KEY = "health_heart_interval"
+
 /** Where the step length in use comes from (SPEC §3.5: "Ze wzrostu", "Z GPS: 12 gru", "Wpisana"). */
 enum class StrideSource { HEIGHT, GPS, TYPED }
 
@@ -110,6 +114,8 @@ data class ProfileValues(
     val moveReminder: Boolean,
     /** Whether nothing is told at night. */
     val quietNights: Boolean,
+    /** How often the watch measures the heart rate by itself, in minutes; 0: never. */
+    val heartInterval: Int,
     /**
      * The step length measured with GPS, in millimetres – the median of the last few measurements –, and the day of
      * the last of them (days since 1970, the watch's zone); 0 before any.
@@ -197,6 +203,7 @@ class Profile(private val context: Context) {
             congratulations = prefs[CONGRATULATIONS] ?: true,
             moveReminder = prefs[MOVE_REMINDER] ?: true,
             quietNights = prefs[QUIET_NIGHTS] ?: true,
+            heartInterval = prefs[HEART_INTERVAL]?.takeIf { it in HeartRule.INTERVALS } ?: HeartRule.DEFAULT_INTERVAL,
             measuredStrideMm = prefs[MEASURED_STRIDE] ?: 0,
             measuredStrideDay = prefs[MEASURED_STRIDE_DAY] ?: 0,
             measurements = measurements(prefs[MEASURED_STRIDES]).size,
@@ -274,6 +281,13 @@ class Profile(private val context: Context) {
         context.profileStore.edit { it[QUIET_NIGHTS] = on }
     }
 
+    /** How often the watch measures the heart rate by itself, in minutes; false for an interval there isn't. */
+    suspend fun setHeartInterval(minutes: Long): Boolean {
+        val interval = HeartRule.INTERVALS.firstOrNull { it.toLong() == minutes } ?: return false
+        context.profileStore.edit { it[HEART_INTERVAL] = interval }
+        return true
+    }
+
     /** The move reminder and its hour's congratulation, on or off. */
     suspend fun setMoveReminder(on: Boolean) {
         context.profileStore.edit { it[MOVE_REMINDER] = on }
@@ -291,6 +305,7 @@ class Profile(private val context: Context) {
         val CONGRATULATIONS = booleanPreferencesKey(CONGRATULATIONS_KEY)
         val MOVE_REMINDER = booleanPreferencesKey(MOVE_REMINDER_KEY)
         val QUIET_NIGHTS = booleanPreferencesKey(QUIET_NIGHTS_KEY)
+        val HEART_INTERVAL = intPreferencesKey(HEART_INTERVAL_KEY)
         val MEASURED_STRIDE = intPreferencesKey("measured_stride_mm")
         val MEASURED_STRIDE_DAY = longPreferencesKey("measured_stride_day")
 

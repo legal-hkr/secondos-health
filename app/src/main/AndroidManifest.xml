@@ -12,6 +12,10 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
+    <!-- The heart rate, now and then (design SPEC §3.6): the optical sensor on the watch's back. Granted by the system
+         image, as the steps are. The process is persistent: it may read the sensor also while nobody looks. -->
+    <uses-permission android:name="android.permission.BODY_SENSORS" />
+
     <!-- Whether what the watch measured goes to the phone – a phone is paired, the watch's switch is on –, from the
          bridge (sh.hnet.watch.bridge), for the settings' row "Telefon". Signature: the SecondOS apps only. -->
     <uses-permission android:name="sh.hnet.watch.permission.BRIDGE" />
@@ -104,6 +108,12 @@
              was unlocked: what it decides by lies in the user's storage. -->
         <receiver
             android:name=".move.MoveReminderReceiver"
+            android:directBootAware="false"
+            android:exported="false" />
+
+        <!-- The alarm of the heart rate's next measurement; not before the first unlock, as above -->
+        <receiver
+            android:name=".heart.HeartAlarmReceiver"
             android:directBootAware="false"
             android:exported="false" />
 
