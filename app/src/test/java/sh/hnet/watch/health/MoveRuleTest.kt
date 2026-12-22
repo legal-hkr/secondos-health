@@ -12,16 +12,16 @@ class MoveRuleTest {
     private val warsaw = ZoneId.of("Europe/Warsaw")
     private fun at(time: String, zone: ZoneId = warsaw) = ZonedDateTime.of(java.time.LocalDateTime.parse(time), zone)
 
-    /** As [MoveRule.remind], everything in favour unless said otherwise: 100 steps this hour, 4 hours of 10. */
-    private fun remind(on: Boolean = true, hourSteps: Int = 100, hours: Int = 4, hoursGoal: Int = 10, worn: Boolean = true, undisturbed: Boolean = true, night: Boolean = false) =
+    /** As [MoveRule.remind], everything in favour unless said otherwise: 40 steps this hour, 4 hours of 10. */
+    private fun remind(on: Boolean = true, hourSteps: Int = 40, hours: Int = 4, hoursGoal: Int = 10, worn: Boolean = true, undisturbed: Boolean = true, night: Boolean = false) =
         MoveRule.remind(on, hourSteps, hours, hoursGoal, worn, undisturbed, night)
 
     @Test fun anHourThatDoesNotCountYetIsRemindedOf() {
         assertEquals(true, remind())
         assertEquals(true, remind(hourSteps = 0))
-        assertEquals(true, remind(hourSteps = 249))
+        assertEquals(true, remind(hourSteps = 99))
         // The hour counts already
-        assertEquals(false, remind(hourSteps = 250))
+        assertEquals(false, remind(hourSteps = 100))
         assertEquals(false, remind(hourSteps = 3000))
     }
 

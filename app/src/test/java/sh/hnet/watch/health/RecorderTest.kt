@@ -51,10 +51,10 @@ class RecorderTest {
         val ten = minuteAt("2026-12-20", "10:00", warsaw)
         val eleven = minuteAt("2026-12-20", "11:00", warsaw)
         val minutes =
-            // 250 steps at nine, ten at a time over the hour – moving about a home: on the move
-            (0 until 25).map { Minute(nine + it * 2, 10, 0) } +
-                // 249 at ten in three minutes of a walk: one step short
-                listOf(Minute(ten, 100, 0), Minute(ten + 1, 100, 0), Minute(ten + 2, 49, 0)) +
+            // 100 steps at nine, five at a time over the hour – moving about a home: on the move
+            (0 until 20).map { Minute(nine + it * 2, 5, 0) } +
+                // 99 at ten in two minutes of a walk: one step short
+                listOf(Minute(ten, 60, 0), Minute(ten + 1, 39, 0)) +
                 // One long walk at eleven
                 (0 until 20).map { Minute(eleven + it, 110, 0) }
         assertEquals(setOf(9, 11), Recorder.hoursOnTheMove(minutes, warsaw))
@@ -64,10 +64,10 @@ class RecorderTest {
         // Hour by hour
         val steps = Recorder.stepsByHour(minutes, warsaw)
         assertEquals(24, steps.size)
-        assertEquals(250, steps[9])
-        assertEquals(249, steps[10])
+        assertEquals(100, steps[9])
+        assertEquals(99, steps[10])
         assertEquals(2200, steps[11])
-        assertEquals(2699, steps.sum())
+        assertEquals(2399, steps.sum())
     }
 
     @Test fun aRunOfDaysCountsTheDaysThatMovedEnough() {

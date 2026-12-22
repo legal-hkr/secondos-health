@@ -75,7 +75,8 @@ object Recorder {
      *
      * The design's first rule – five minutes of thirty steps or more each – asked for a walk of several minutes
      * within the hour, which moving about a home never is: after a morning of 380 steps no hour counted and none
-     * was on its way (owner, 21 Dec 2026). 250 steps as Fitbit has it; to be changed if it proves wrong.
+     * was on its way (owner, 21 Dec 2026). The next one, Fitbit's 250 steps, turned out a marathon at home: ten
+     * minutes of cleaning didn't make it. 100 are about a minute of walking (owner, 22 Dec 2026).
      */
     fun hoursOnTheMove(minutes: List<Minute>, zone: ZoneId): Set<Int> = hoursOnTheMove(stepsByHour(minutes, zone))
 
@@ -89,7 +90,7 @@ object Recorder {
         return steps.asList()
     }
 
-    const val MOVE_STEPS = 250
+    const val MOVE_STEPS = 100
 
     /** The hours on the move a day is to have, unless another goal is chosen (design SPEC §3.5). */
     const val DEFAULT_GOAL_HOURS = 10

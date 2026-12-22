@@ -447,8 +447,8 @@ class CongratulatedDays : AutoMigrationSpec {
 }
 
 /**
- * 5 → 6: an hour on the move is one of 250 steps now ([Recorder.MOVE_STEPS]; owner's D131), not one of five minutes
- * of walking. The days whose minutes are still kept – a month of them – get their hours counted anew, never fewer
+ * What makes an hour count has changed ([Recorder.MOVE_STEPS]): 5 → 6, so many steps instead of five minutes of
+ * walking (owner's D131); 7 → 8, 100 of them instead of 250. The days whose minutes are still kept – a month of them – get their hours counted anew, never fewer
  * than they had; then every goal a day has reached is marked as congratulated once more: a goal reached by this
  * counting alone isn't news.
  */
@@ -492,10 +492,10 @@ private fun markCongratulated(connection: SQLiteConnection) {
 
 // 2: what the phone has taken (sent, sync); 3: a day's hours on the move and their goal; 4: active energy; 5: the goals
 // a day was congratulated for; 6: nothing new to keep – the hours on the move are counted by another rule; 7: the heart
-// rate (heart, heartday)
+// rate (heart, heartday); 8: nothing new to keep – fewer steps make an hour on the move
 @Database(
     entities = [Minute::class, Day::class, Ledger::class, Sent::class, Sync::class, Heart::class, HeartDay::class],
-    version = 7,
+    version = 8,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3, spec = HoursOfDays::class),
@@ -503,6 +503,7 @@ private fun markCongratulated(connection: SQLiteConnection) {
         AutoMigration(from = 4, to = 5, spec = CongratulatedDays::class),
         AutoMigration(from = 5, to = 6, spec = HoursBySteps::class),
         AutoMigration(from = 6, to = 7),
+        AutoMigration(from = 7, to = 8, spec = HoursBySteps::class),
     ],
 )
 abstract class HealthDatabase : RoomDatabase() {
