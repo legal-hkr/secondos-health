@@ -97,6 +97,7 @@ fun SettingsScreen(app: HealthApplication, store: HealthApplication.Store, sendi
                 value = stringResource(R.string.value_time_range, Format.time(context, Night.FROM), Format.time(context, Night.UNTIL)),
             )
         }
+        item { NavRow(stringResource(R.string.title_hr_interval), spec, onClick = { go(Route.HeartInterval) }, value = heartIntervalSummary(profile), icon = R.drawable.ic_favorite) }
         // What went to the phone, and the way to the switch that lets it (Settings › Telefon › "Dane o zdrowiu")
         item { NavRow(stringResource(R.string.label_phone), spec, onClick = { openPhoneSettings(context) }, value = phone, icon = R.drawable.ic_smartphone) }
         item {

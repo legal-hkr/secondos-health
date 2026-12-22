@@ -64,6 +64,37 @@ fun HourBars(values: List<Float>, colors: (Int) -> Color, labels: List<AxisLabel
     }
 }
 
+/** A dot of [HrDots]: [value] at the part [at] of the chart's width, 0 to 1. */
+class Dot(val at: Float, val value: Float)
+
+/**
+ * Values as dots (design SPEC §2.2: `HrDots`): a day's measurements of the heart rate, or a run of days' resting
+ * ones, with [line] – the day's resting heart rate – dashed across. Unlike bars they don't stand on nothing: the
+ * chart shows the stretch the values lie in, [LEAST_SPAN] at least, or a heart rate that hardly changes would look
+ * like one that leaps. To a screen reader the chart is one thing, [description].
+ */
+@Composable
+fun HrDots(dots: List<Dot>, color: Color, labels: List<AxisLabel>, description: String, modifier: Modifier = Modifier, line: Float? = null, height: Dp = BARS) {
+    val dashed = MaterialTheme.colorScheme.outline
+    Column(modifier.padding(horizontal = SIDE).clearAndSetSemantics { contentDescription = description }) {
+        Canvas(Modifier.fillMaxWidth().height(height)) {
+            val values = dots.map { it.value } + listOfNotNull(line)
+            if (values.isEmpty()) return@Canvas
+            val middle = (values.min() + values.max()) / 2
+            val span = maxOf(values.max() - values.min(), LEAST_SPAN)
+            val radius = DOT.toPx()
+            fun y(value: Float) = size.height / 2 - (value - middle) / span * (size.height - 2 * radius)
+            if (line != null) {
+                val dash = DASH.toPx()
+                drawLine(dashed, Offset(0f, y(line)), Offset(size.width, y(line)), strokeWidth = LINE.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, dash)))
+            }
+            for (dot in dots) drawCircle(color, radius, Offset(dot.at * size.width, y(dot.value)))
+        }
+        Spacer(Modifier.height(4.dp))
+        Axis(labels)
+    }
+}
+
 /** The labels of a chart's axis, each centred where it belongs. */
 @Composable
 private fun Axis(labels: List<AxisLabel>) {
@@ -91,3 +122,7 @@ private val BAR_CORNER = 4.dp
 private val LEAST = 2.dp
 private val LINE = 1.dp
 private val DASH = 4.dp
+private val DOT = 2.5.dp
+
+/** The least stretch of values [HrDots] shows, in the values' own measure: beats a minute. */
+private const val LEAST_SPAN = 30f

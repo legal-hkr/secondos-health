@@ -22,11 +22,15 @@ import sh.hnet.watch.health.ui.BirthYearScreen
 import sh.hnet.watch.health.ui.DayScreen
 import sh.hnet.watch.health.ui.GoalsScreen
 import sh.hnet.watch.health.ui.HealthTimeText
+import sh.hnet.watch.health.ui.HeartIntervalScreen
+import sh.hnet.watch.health.ui.HeartMeasuringScreen
+import sh.hnet.watch.health.ui.HeartScreen
 import sh.hnet.watch.health.ui.MeasureScreen
 import sh.hnet.watch.health.ui.NumberScreen
 import sh.hnet.watch.health.ui.PAGES
 import sh.hnet.watch.health.ui.ProfileScreen
 import sh.hnet.watch.health.ui.StepLengthScreen
+import sh.hnet.watch.health.ui.rememberHeart
 import sh.hnet.watch.health.ui.rememberMoment
 import sh.hnet.watch.health.ui.rememberSendingToPhone
 import sh.hnet.watch.health.ui.rememberSpans
@@ -51,10 +55,11 @@ fun HealthNav(navigation: Navigation, app: HealthApplication, onFinish: () -> Un
     val moment = rememberMoment()
     val today = rememberToday(store, moment)
     val spans = rememberSpans(store, moment)
+    val heart = rememberHeart(store, moment)
     // Whether the steps go to the phone, for the settings' row: asked here, known by the time that screen opens
     val sending = rememberSendingToPhone()
     // Nothing before the day has been read: no "0" that turns into the day's steps a moment later
-    if (today == null || spans == null) {
+    if (today == null || spans == null || heart == null) {
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
         return
     }
@@ -86,7 +91,7 @@ fun HealthNav(navigation: Navigation, app: HealthApplication, onFinish: () -> Un
                 // The first screen closes Zdrowie itself, from the screen's edge: its pages have the swipe everywhere else
                 entry<Route.Day> {
                     // Everything deleted: Zdrowie opens on its empty day (SPEC §7.1), at the picture, the lists at their tops
-                    DayScreen(pages, starts, today, moment.hour, app, store, sending, ::go, onForgotten = navigation::startAnew, onFinish = onFinish)
+                    DayScreen(pages, starts, today, heart, moment.hour, app, store, sending, ::go, onForgotten = navigation::startAnew, onFinish = onFinish)
                 }
                 entry<Route.Of> { route ->
                     // Only the energy's screen follows the minute: its total grows with the day
@@ -98,6 +103,9 @@ fun HealthNav(navigation: Navigation, app: HealthApplication, onFinish: () -> Un
                 entry<Route.Number> { route -> NumberScreen(app, store, route.number, onDone = { leave(route) }) }
                 entry<Route.BirthYear> { route -> BirthYearScreen(app, store, onDone = { leave(route) }) }
                 entry<Route.BiologicalSex> { route -> BiologicalSexScreen(app, store, onDone = { leave(route) }) }
+                entry<Route.Heart> { HeartScreen(heart, onMeasure = { go(Route.HeartMeasuring) }) }
+                entry<Route.HeartMeasuring> { route -> HeartMeasuringScreen(app.heartRate, onDone = { leave(route) }) }
+                entry<Route.HeartInterval> { route -> HeartIntervalScreen(app, store, onDone = { leave(route) }) }
                 entry<Route.StepLength> { StepLengthScreen(app, store) { go(Route.Number(ProfileNumber.STRIDE_MM)) } }
             },
         )

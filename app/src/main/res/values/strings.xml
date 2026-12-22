@@ -99,4 +99,20 @@
     <!-- Not in the handoff (owner, 21 Dec 2026, his own words): the switch that keeps Zdrowie quiet at night; the night's hours stand under it -->
     <string name="label_quiet_nights">Turn notifications off at night</string>
     <string name="value_time_range" translatable="false">%1$s–%2$s</string>
+
+    <!-- The heart rate (design SPEC §3.6); the seconds a measurement takes are the watch's own, not the design's 20 -->
+    <string name="label_heart_rate">Heart rate</string>
+    <string name="unit_bpm">bpm</string>
+    <string name="label_last_at">Last: %s</string>
+    <string name="button_measure">Measure</string>
+    <string name="label_measuring">Measuring…</string>
+    <string name="label_result_in">Result in about %d s</string>
+    <string name="label_no_skin_contact">No skin contact</string>
+    <string name="button_measure_again">Measure again</string>
+    <string name="title_hr_interval">Heart rate measurement</string>
+    <string name="option_off">Off</string>
+    <string name="option_every_min">Every %d min</string>
+    <string name="label_resting">Resting</string>
+    <string name="label_highest">Highest</string>
+    <string name="label_lowest">Lowest</string>
 </resources>

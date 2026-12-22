@@ -20,4 +20,9 @@ sealed interface Route {
     data object BirthYear : Route
     data object BiologicalSex : Route
     data object StepLength : Route
+
+    /** The heart rate, a measurement of it now, and how often the watch measures by itself (design SPEC §3.6). */
+    data object Heart : Route
+    data object HeartMeasuring : Route
+    data object HeartInterval : Route
 }

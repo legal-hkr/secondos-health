@@ -18,6 +18,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -34,6 +35,7 @@ import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.PagerScaffoldDefaults
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.SwipeToDismissBox
+import java.time.Instant
 import kotlinx.coroutines.delay
 import sh.hnet.watch.health.HealthApplication
 import sh.hnet.watch.health.Measure
@@ -67,6 +69,7 @@ fun DayScreen(
     pages: PagerState,
     starts: Int,
     today: Today,
+    heart: HeartShown,
     hour: Int,
     app: HealthApplication,
     store: HealthApplication.Store,
@@ -93,7 +96,7 @@ fun DayScreen(
             AnimatedPage(pageIndex = page, pagerState = pages) {
                 when (page) {
                     PAGE_PICTURE -> PicturePage(today, hour)
-                    PAGE_MEASURES -> MeasuresPage(today, go)
+                    PAGE_MEASURES -> MeasuresPage(today, heart, go)
                     else -> SettingsScreen(app, store, sending, go, onForgotten)
                 }
             }
@@ -164,7 +167,8 @@ private fun PicturePage(today: Today, hour: Int) {
 
 /** The day's measures (design SPEC §3.2), each a row with its value and, where it has one, its goal; a row opens the measure's own screen. */
 @Composable
-private fun MeasuresPage(today: Today, go: (Route) -> Unit) {
+private fun MeasuresPage(today: Today, heart: HeartShown, go: (Route) -> Unit) {
+    val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
     val hours = pluralStringResource(R.plurals.unit_hours, today.hours.size, today.hours.size)
     val unit = stringResource(R.string.unit_kcal)
@@ -210,6 +214,20 @@ private fun MeasuresPage(today: Today, go: (Route) -> Unit) {
                 icon = R.drawable.ic_directions_walk,
                 iconTint = colorResource(R.color.health_move),
                 valueLines = 3,
+            )
+        }
+        item {
+            // The latest of today, with its time; nothing before the day's first
+            NavRow(
+                label = stringResource(R.string.label_heart_rate),
+                spec = spec,
+                onClick = { go(Route.Heart) },
+                value = heart.latest?.let {
+                    val bpm = Format.together("${Format.number(it.bpm, locale)} ${stringResource(R.string.unit_bpm)}")
+                    stringResource(R.string.value_join, bpm, Format.time(context, Instant.ofEpochSecond(it.at).atZone(heart.zone).toLocalTime()))
+                },
+                icon = R.drawable.ic_favorite,
+                iconTint = colorResource(R.color.health_heart),
             )
         }
     }

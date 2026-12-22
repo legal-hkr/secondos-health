@@ -41,6 +41,7 @@ import sh.hnet.watch.health.data.moved
 import sh.hnet.watch.health.data.reached
 import sh.hnet.watch.health.profile.ProfileNumber
 import sh.hnet.watch.health.profile.StrideSource
+import java.util.Locale
 
 /**
  * A measure's screen (design SPEC §3.3, board HN03): today's value – with its goal, where it has one – and today by
@@ -94,7 +95,7 @@ fun MeasureScreen(shown: Today, spans: Spans, measure: Measure, restingSoFar: Lo
     val kcal = stringResource(R.string.unit_kcal)
     val weekTitle = stringResource(R.string.title_7_days)
     val monthTitle = stringResource(R.string.title_30_days)
-    val hourLabels = HOUR_MARKS.map { AxisLabel(it / HOUR_MARKS.last().toFloat(), Format.number(it, locale)) }
+    val hourLabels = hourLabels(locale)
     val average = when (measure) {
         Measure.STEPS -> Format.number(month.averageSteps, locale)
         Measure.DISTANCE -> Format.distance(month.averageDistance, locale)
@@ -212,11 +213,11 @@ fun MeasureScreen(shown: Today, spans: Spans, measure: Measure, restingSoFar: Lo
 /**
  * One of a measure's three pictures: its heading and what stands under it, in the middle of what the time leaves of
  * the screen, as wide as a list's rows. A picture too high for the screen – the largest font – is set smaller as a
- * whole until it fits ([Fitted]).
+ * whole until it fits ([Fitted]). [bottom]: what it leaves free under it, more where a button stands there.
  */
 @Composable
-private fun Stop(side: Dp, content: @Composable ColumnScope.() -> Unit) {
-    Fitted(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(start = side, end = side, top = STOP_TOP, bottom = STOP_BOTTOM)) {
+internal fun Stop(side: Dp, bottom: Dp = STOP_BOTTOM, content: @Composable ColumnScope.() -> Unit) {
+    Fitted(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(start = side, end = side, top = STOP_TOP, bottom = bottom)) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp), horizontalAlignment = Alignment.CenterHorizontally, content = content)
     }
 }
@@ -228,7 +229,7 @@ private fun description(title: String, counted: Int, met: Int, withGoal: Boolean
 
 /** Today's value as a number and its unit, the unit smaller: "4,3 km", "4 godz.". */
 @Composable
-private fun Parts(number: String, unit: String) {
+internal fun Parts(number: String, unit: String) {
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(number, modifier = Modifier.alignByBaseline(), style = MaterialTheme.typography.numeralSmall, maxLines = 1)
         Text(unit, modifier = Modifier.alignByBaseline(), style = MaterialTheme.typography.titleMedium, maxLines = 1)
@@ -237,7 +238,7 @@ private fun Parts(number: String, unit: String) {
 
 /** A picture's title, as a list's header is written: the measure's name, "7 dni", "30 dni". */
 @Composable
-private fun Heading(text: String) {
+internal fun Heading(text: String) {
     Text(text, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, maxLines = 1)
 }
 
@@ -246,7 +247,7 @@ private fun Heading(text: String) {
  * and no wider than the round screen is where it stands ([LINE_WIDTH]): one too long for that breaks into even lines.
  */
 @Composable
-private fun Line(text: String) {
+internal fun Line(text: String) {
     Text(
         text,
         modifier = Modifier.widthIn(max = LINE_WIDTH),
@@ -258,11 +259,12 @@ private fun Line(text: String) {
 
 /** The goal under today's value (SPEC §3.3: `labelMedium`). */
 @Composable
-private fun Note(text: String) {
+internal fun Note(text: String) {
     Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
 }
 
 /** The hours named under today's chart, on their boundaries: the axis reads as the whole day (SPEC §3.3). */
+internal fun hourLabels(locale: Locale): List<AxisLabel> = HOUR_MARKS.map { AxisLabel(it / HOUR_MARKS.last().toFloat(), Format.number(it, locale)) }
 private val HOUR_MARKS = listOf(0, 6, 12, 18, 24)
 
 /** The height of the strip of hours on the move, and the room above it (board HN03). */

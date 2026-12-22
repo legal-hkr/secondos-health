@@ -11,6 +11,7 @@
     <!-- The hour under way, in the ring, until it is one on the move: a darker sky (design SPEC §1.4, revision 4) -->
     <color name="health_move_pending">#3F6E8C</color>
     <color name="health_distance">#6FD6D8</color>
+    <color name="health_heart">#FFB4A9</color>
 
     <!-- The app's icon, in the launcher's monochrome palette (as Settings'): fixed colors – an icon can't follow the theme -->
     <color name="ic_launcher_background">#474747</color>

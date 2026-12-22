@@ -98,4 +98,20 @@
 
     <!-- Not in the handoff (owner, 21 Dec 2026, his own words): the switch that keeps Zdrowie quiet at night; the night's hours stand under it -->
     <string name="label_quiet_nights">Wyłącz powiadomienia w nocy</string>
+
+    <!-- The heart rate (design SPEC §3.6); the seconds a measurement takes are the watch's own, not the design's 20 -->
+    <string name="label_heart_rate">Tętno</string>
+    <string name="unit_bpm">ud./min</string>
+    <string name="label_last_at">Ostatnio: %s</string>
+    <string name="button_measure">Zmierz</string>
+    <string name="label_measuring">Pomiar…</string>
+    <string name="label_result_in">Wynik za ok. %d s</string>
+    <string name="label_no_skin_contact">Brak kontaktu ze skórą</string>
+    <string name="button_measure_again">Zmierz ponownie</string>
+    <string name="title_hr_interval">Pomiar tętna</string>
+    <string name="option_off">Wyłączony</string>
+    <string name="option_every_min">Co %d min</string>
+    <string name="label_resting">Spoczynkowe</string>
+    <string name="label_highest">Najwyższe</string>
+    <string name="label_lowest">Najniższe</string>
 </resources>
