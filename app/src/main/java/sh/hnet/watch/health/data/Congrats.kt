@@ -46,4 +46,10 @@ object Congrats {
         due and EVERY != 0 -> listOf(Moment.ALL)
         else -> listOfNotNull(Moment.STEPS.takeIf { due and STEPS != 0 }, Moment.ENERGY.takeIf { due and ENERGY != 0 }, Moment.MOVE.takeIf { due and MOVE != 0 })
     }
+
+    /**
+     * What is shown once someone looks, when [waiting] moments nobody has seen yet and [more] came: one after another
+     * as they were reached – or the one for all three alone, which says the rest.
+     */
+    fun together(waiting: List<Moment>, more: List<Moment>): List<Moment> = (waiting + more).distinct().let { if (Moment.ALL in it) listOf(Moment.ALL) else it }
 }

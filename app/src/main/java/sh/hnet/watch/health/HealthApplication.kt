@@ -74,7 +74,7 @@ class HealthApplication : Application() {
     private val opened = MutableStateFlow<Store?>(null)
 
     /** Tells of goals reached: on screen, or as a notification. */
-    val congratulator by lazy { Congratulator(this) }
+    val congratulator by lazy { Congratulator(this, scope) }
 
     private val power by lazy { getSystemService(PowerManager::class.java) }
 

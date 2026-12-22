@@ -65,7 +65,7 @@ import sh.hnet.watch.health.ui.ScallopShape
  *
  * It never waits for anyone: the screen going off ends it – the system's own "no history" doesn't, while the watch
  * sleeps, and the moment would play at the next wake, whenever that is (review). A moment nobody could see – the
- * screen went off before it came up – becomes the card instead.
+ * screen went off before it came up – becomes the card, and waits as one reached with the screen off does.
  */
 class CongratsActivity : ComponentActivity() {
     /** What is still to be shown; a goal reached while this is on screen joins the line. */
@@ -90,7 +90,7 @@ class CongratsActivity : ComponentActivity() {
         }
         // The start may have waited its turn while the screen went off
         if (!congratulator.onScreen()) {
-            if (!quiet) congratulator.card(moments.last(), goals, at)
+            if (!quiet) congratulator.later(moments, goals, at)
             finish()
             return
         }
@@ -111,7 +111,7 @@ class CongratsActivity : ComponentActivity() {
 
     override fun onStop() {
         if (!isFinishing) {
-            if (!seen && !quiet && moments.isNotEmpty()) congratulator.card(moments.last(), goals, at)
+            if (!seen && !quiet && moments.isNotEmpty()) congratulator.later(moments, goals, at)
             finish()
         }
         super.onStop()

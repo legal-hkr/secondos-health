@@ -25,6 +25,15 @@ class CongratsTest {
         assertEquals(0, Congrats.earned(Day(20_808, 9000, 6_300_000, goal = 0, hours = 12, hoursGoal = 0, energy = 250_000, energyGoal = 0)))
     }
 
+    @Test fun whatNobodySawIsShownTogetherWithWhatCameSince() {
+        assertEquals(listOf(Moment.ENERGY, Moment.STEPS), Congrats.together(listOf(Moment.ENERGY), listOf(Moment.STEPS)))
+        // Come back from a screen that went off before anyone saw it: not twice
+        assertEquals(listOf(Moment.ENERGY), Congrats.together(listOf(Moment.ENERGY), listOf(Moment.ENERGY)))
+        // The day complete: the one moment that says it all
+        assertEquals(listOf(Moment.ALL), Congrats.together(listOf(Moment.ENERGY, Moment.STEPS), listOf(Moment.ALL)))
+        assertEquals(listOf(Moment.MOVE), Congrats.together(emptyList(), listOf(Moment.MOVE)))
+    }
+
     @Test fun aGoalIsCongratulatedOnceADay() {
         // Reached and not congratulated yet: due
         assertEquals(Congrats.STEPS, Congrats.due(day(8000)))
