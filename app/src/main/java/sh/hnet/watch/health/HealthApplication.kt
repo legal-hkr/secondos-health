@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import sh.hnet.watch.health.calibration.StrideCalibrator
+import sh.hnet.watch.health.face.StepsDataSource
 import sh.hnet.watch.health.data.HealthDatabase
 import sh.hnet.watch.health.data.Ledger
 import sh.hnet.watch.health.data.Congrats
@@ -175,6 +176,7 @@ class HealthApplication : Application() {
             // Whoever asked before the storage opened, and got nothing, hears that there is something now
             contentResolver.notifyChange(OptionsProvider.URI, null)
             contentResolver.notifyChange(HealthProvider.URI, null)
+            StepsDataSource.changed(this@HealthApplication)
             // The profile and the goals changed: whoever follows the options reads them again
             scope.launch { opened.profile.values.distinctUntilChanged().drop(1).collect { contentResolver.notifyChange(OptionsProvider.URI, null) } }
             // A goal changed: for the job that writes, which gives it to today. The energy goal as it is in use: one
@@ -294,6 +296,8 @@ class HealthApplication : Application() {
                         }
                     }
                     contentResolver.notifyChange(HealthProvider.URI, null)
+                    // A face draws the steps against their goal
+                    if (asked.which == Goal.Which.STEPS) StepsDataSource.changed(this)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -313,6 +317,7 @@ class HealthApplication : Application() {
                     if (forgotten) {
                         forgottenAt = asked.at
                         contentResolver.notifyChange(HealthProvider.URI, null)
+                        StepsDataSource.changed(this)
                         // What the cards on the list say is of a day that is no longer there
                         congratulator.withdraw()
                         moveReminder?.forget()
@@ -378,6 +383,8 @@ class HealthApplication : Application() {
             }
             // An hour reminded of may count now
             if (steps.isNotEmpty()) moveReminder?.onWritten(goalTold)
+            // A watch face that shows the steps asks for them again
+            if (steps.isNotEmpty()) StepsDataSource.changed(this)
             return current
         } catch (e: CancellationException) {
             throw e

@@ -66,6 +66,28 @@
             </intent-filter>
         </activity>
 
+        <!-- Today's steps for a watch face (Wear's complication data source: androidx's own service, bound by whoever
+             hosts the faces – on SecondOS the launcher – under the permission Wear's sources are protected with). The
+             steps are asked for and told when they change; nothing is sent on a schedule. Not before the first
+             unlock: the steps lie in the user's storage. -->
+        <service
+            android:name=".face.StepsDataSource"
+            android:directBootAware="false"
+            android:exported="true"
+            android:icon="@drawable/ic_footprint"
+            android:label="@string/label_steps"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter>
+                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+            </intent-filter>
+            <meta-data
+                android:name="android.support.wearable.complications.SUPPORTED_TYPES"
+                android:value="RANGED_VALUE,SHORT_TEXT" />
+            <meta-data
+                android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS"
+                android:value="0" />
+        </service>
+
         <!-- The moment of congratulation for a goal reached (design SPEC §3.4): the app shows it itself, over whatever is on
              screen. In a task of its own, which is never listed and keeps nothing: it brings nothing of Zdrowie
              forward and leaves nothing behind. -->
