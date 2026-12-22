@@ -34,6 +34,14 @@ class CongratsTest {
         assertEquals(listOf(Moment.MOVE), Congrats.together(emptyList(), listOf(Moment.MOVE)))
     }
 
+    @Test fun theHourIsSaidAfterTheGoalsUnlessItReachedTheGoalOfHours() {
+        assertEquals(listOf(Moment.STEPS, Moment.HOUR_COUNTED), Congrats.line(listOf(Moment.STEPS), Moment.HOUR_COUNTED))
+        assertEquals(listOf(Moment.TIME_TO_MOVE), Congrats.line(emptyList(), Moment.TIME_TO_MOVE))
+        assertEquals(listOf(Moment.MOVE), Congrats.line(listOf(Moment.MOVE), Moment.HOUR_COUNTED))
+        assertEquals(listOf(Moment.ALL), Congrats.line(listOf(Moment.ALL), Moment.HOUR_COUNTED))
+        assertEquals(emptyList<Moment>(), Congrats.line(emptyList(), null))
+    }
+
     @Test fun aGoalIsCongratulatedOnceADay() {
         // Reached and not congratulated yet: due
         assertEquals(Congrats.STEPS, Congrats.due(day(8000)))

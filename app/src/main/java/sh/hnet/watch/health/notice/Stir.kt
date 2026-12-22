@@ -1,0 +1,27 @@
+package sh.hnet.watch.health.notice
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.os.Build
+import android.os.VibrationAttributes
+import android.os.VibrationEffect
+import android.os.Vibrator
+
+/**
+ * One short stir of the watch, for what is said on the whole screen only and has no notification to stir with: as
+ * long as that of Zdrowie's notifications, and as strong as notifications are set to be in Settings – or none, if
+ * that is what is set.
+ */
+object Stir {
+    fun once(context: Context) {
+        val vibrator = context.getSystemService(Vibrator::class.java) ?: return
+        val effect = VibrationEffect.createOneShot(Notices.STIR_MS, VibrationEffect.DEFAULT_AMPLITUDE)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            vibrator.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_NOTIFICATION))
+        } else {
+            // Android 11 (SecondOS on the Summit 3) is told what a vibration is for in audio's words only
+            @Suppress("DEPRECATION")
+            vibrator.vibrate(effect, AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build())
+        }
+    }
+}

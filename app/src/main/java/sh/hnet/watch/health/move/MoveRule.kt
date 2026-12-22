@@ -36,26 +36,20 @@ object MoveRule {
     }
 
     /**
-     * While a reminder is showing: when to look next whether its hour counts – the counter hands its steps over only
-     * when asked, or when the watch is awake anyway. Every [LOOK_MINUTES] minutes, and a last time just after the
-     * hour of [now] has ended, for the steps of its last minutes.
+     * After a reminder: when to look next whether its hour counts – the counter hands its steps over only when asked,
+     * or when the watch is awake anyway. Every [LOOK_MINUTES] minutes; null once the next look would come with the
+     * next hour: what the hour had to say goes with it (owner, 22 Dec 2026).
      */
-    fun nextLook(now: ZonedDateTime): ZonedDateTime {
-        val over = hourOver(now)
-        val next = now.truncatedTo(ChronoUnit.MINUTES).plusMinutes(LOOK_MINUTES)
-        return if (next.isBefore(over.minusSeconds(AFTER_SECONDS))) next else over
-    }
+    fun nextLook(now: ZonedDateTime): ZonedDateTime? = now.truncatedTo(ChronoUnit.MINUTES).plusMinutes(LOOK_MINUTES).takeIf { it.isBefore(hourEnds(now)) }
 
     /**
-     * When the hour of [now] is over and its last steps have had their moment to arrive: what a reminder still
-     * showing then is taken away at. Always ahead of [now]: where the clocks are set by half an hour (Lord Howe
+     * When the hour of [now] ends. Always ahead of [now]: where the clocks are set by half an hour (Lord Howe
      * Island), an hour's beginning counted on by an hour can lie behind – then it is the hour after (review).
      */
-    fun hourOver(now: ZonedDateTime): ZonedDateTime {
+    fun hourEnds(now: ZonedDateTime): ZonedDateTime {
         val end = now.truncatedTo(ChronoUnit.HOURS).plusHours(1)
-        return (if (end.isAfter(now)) end else end.plusHours(1)).plusSeconds(AFTER_SECONDS)
+        return if (end.isAfter(now)) end else end.plusHours(1)
     }
 
     private const val LOOK_MINUTES = 2L
-    private const val AFTER_SECONDS = 5L
 }

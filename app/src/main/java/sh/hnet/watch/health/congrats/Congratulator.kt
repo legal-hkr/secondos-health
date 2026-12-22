@@ -13,17 +13,18 @@ import android.os.SystemClock
 import android.text.format.DateFormat
 import androidx.core.content.ContextCompat
 import sh.hnet.watch.health.HealthActivity
+import sh.hnet.watch.health.HealthApplication
 import sh.hnet.watch.health.R
 import sh.hnet.watch.health.data.Day
 import sh.hnet.watch.health.data.Energy
 import sh.hnet.watch.health.data.Congrats
 import sh.hnet.watch.health.notice.Notices
+import sh.hnet.watch.health.notice.Stir
 import sh.hnet.watch.health.ui.Format
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Date
 import java.util.Locale
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -39,9 +40,14 @@ data class CongratsGoals(val steps: Int, val energyKcal: Int, val hours: Int) {
  * of Zdrowie on the list, which the next goal takes over (D130), gone at midnight –, **and the moment itself when
  * the watch is next looked at**, within [WAIT_MS]: whoever felt the haptic raises the wrist to see what it was
  * (owner, 22 Dec 2026: there was the player, and only a card on the list behind it). Never both: what is told on
- * screen takes the card away with it, which would say less than was just said. Nothing of what it tells is logged.
+ * screen takes the card away with it, which would say less than was just said.
+ *
+ * The move reminder and its hour's "Godzina zaliczona" are said here too, on the whole screen only (owner, 22 Dec
+ * 2026: not important enough for the list): with the screen off a short stir, and the moment when the watch is next
+ * looked at – while its hour lasts. Nothing of what is told is logged.
  */
-class Congratulator(private val context: Context, private val scope: CoroutineScope) {
+class Congratulator(private val app: HealthApplication) {
+    private val context: Context = app
     private val power = context.getSystemService(PowerManager::class.java)
     private val keyguard = context.getSystemService(KeyguardManager::class.java)
     private val notifications = context.getSystemService(NotificationManager::class.java)
@@ -49,7 +55,11 @@ class Congratulator(private val context: Context, private val scope: CoroutineSc
     /** Moments nobody has seen yet, of a day with [goals], the last reached at [at]; [since]: when that was known (elapsedRealtime). */
     private class Waiting(val moments: List<Congrats.Moment>, val goals: CongratsGoals, val at: Long, val since: Long)
 
+    /** What is said of an hour on the move: [moment], with the [hours] the day has of its [goal] once the hour counted; good until the hour is over ([until], ms since the epoch). */
+    class Hour(val moment: Congrats.Moment, val until: Long, val hours: Int = 0, val goal: Int = 0)
+
     private var waiting: Waiting? = null
+    private var hour: Hour? = null
     private var listening = false
 
     /** The screen came on, or the watch was unlocked: someone looks. Listened for only while something waits. */
@@ -57,7 +67,7 @@ class Congratulator(private val context: Context, private val scope: CoroutineSc
         override fun onReceive(context: Context, intent: Intent) {
             // The launcher answers the same waking with what it puts in front – the face, the player –: the moment
             // comes over that, and the wrist has arrived by then
-            scope.launch {
+            app.scope.launch {
                 delay(AFTER_WAKING_MS)
                 showWaiting()
             }
@@ -73,7 +83,7 @@ class Congratulator(private val context: Context, private val scope: CoroutineSc
     fun congratulate(moments: List<Congrats.Moment>, goals: CongratsGoals, at: Long, quiet: Boolean): Boolean {
         if (moments.isEmpty()) return false
         if (onScreen()) {
-            show(Congrats.together(take()?.moments.orEmpty(), moments), goals, at, quiet)
+            show(Congrats.together(takeGoals()?.moments.orEmpty(), moments), goals, at, null, quiet)
         } else if (!quiet) {
             later(moments, goals, at)
         } else {
@@ -87,47 +97,82 @@ class Congratulator(private val context: Context, private val scope: CoroutineSc
     fun later(moments: List<Congrats.Moment>, goals: CongratsGoals, at: Long) {
         val all = Congrats.together(waiting?.moments.orEmpty(), moments)
         waiting = Waiting(all, goals, at, SystemClock.elapsedRealtime())
-        if (!listening) {
-            // The unlocking is told by the system's lock screen, an app of its own: only the system may send either
-            val filter = IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_USER_PRESENT) }
-            ContextCompat.registerReceiver(context, looked, filter, ContextCompat.RECEIVER_EXPORTED)
-            listening = true
-        }
+        listen()
         card(all.last(), goals, at)
     }
 
-    private fun showWaiting() {
-        // Off again, or locked: it goes on waiting
-        if (!onScreen()) return
-        val seen = take() ?: return
-        // Reached too long ago to be news: the card on the list says it
-        if (SystemClock.elapsedRealtime() - seen.since > WAIT_MS) return
-        show(seen.moments, seen.goals, seen.at, quiet = false)
+    /** Says [said] of the hour: now, or when the watch is next looked at, with a stir unless it [stirs] nothing. It takes the place of what was waiting to be said of the hour. */
+    fun tell(said: Hour, stirs: Boolean = true) {
+        if (onScreen()) {
+            hourOver()
+            show(emptyList(), null, 0, said, quiet = false)
+        } else {
+            wait(said)
+            if (stirs) Stir.once(context)
+        }
     }
 
-    /** What waits, waiting no more. */
+    /** [said] of the hour waits to be seen. */
     @Synchronized
-    private fun take(): Waiting? {
+    fun wait(said: Hour) {
+        hour = said
+        listen()
+    }
+
+    /** Nothing more is to be said of the hour: it is over, the reminder was turned off, or the goal it reached says it. */
+    @Synchronized
+    fun hourOver() {
+        hour = null
+        if (waiting == null) deafen()
+    }
+
+    private suspend fun showWaiting() {
+        // Off again, or locked: it goes on waiting
+        if (!onScreen()) return
+        // Whoever moved since the reminder is told of the hour that counts, not to move
+        if (synchronized(this) { hour } != null) app.moveReminder?.lookNow()
+        if (!onScreen()) return
+        val (goals, said) = synchronized(this) { (takeGoals() to hour).also { hourOver() } }
+        // Reached too long ago to be news: the card on the list says it. An hour that is over has nothing to say
+        val seen = goals?.takeIf { SystemClock.elapsedRealtime() - it.since <= WAIT_MS }
+        val current = said?.takeIf { System.currentTimeMillis() < it.until }
+        if (seen != null || current != null) show(seen?.moments.orEmpty(), seen?.goals, seen?.at ?: 0, current, quiet = false)
+    }
+
+    /** The goals' moments that wait, waiting no more. */
+    @Synchronized
+    private fun takeGoals(): Waiting? {
         val taken = waiting
         waiting = null
-        if (listening) {
-            context.unregisterReceiver(looked)
-            listening = false
-        }
+        if (hour == null) deafen()
         return taken
     }
 
-    private fun show(moments: List<Congrats.Moment>, goals: CongratsGoals, at: Long, quiet: Boolean) {
-        notifications.cancel(ID)
-        context.startActivity(CongratsActivity.intent(context, moments, goals, at, quiet).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    private fun listen() {
+        if (listening) return
+        // The unlocking is told by the system's lock screen, an app of its own: only the system may send either
+        val filter = IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_USER_PRESENT) }
+        ContextCompat.registerReceiver(context, looked, filter, ContextCompat.RECEIVER_EXPORTED)
+        listening = true
+    }
+
+    private fun deafen() {
+        if (!listening) return
+        context.unregisterReceiver(looked)
+        listening = false
+    }
+
+    private fun show(moments: List<Congrats.Moment>, goals: CongratsGoals?, at: Long, hour: Hour?, quiet: Boolean) {
+        if (moments.isNotEmpty()) notifications.cancel(ID)
+        context.startActivity(CongratsActivity.intent(context, moments, goals, at, hour, quiet).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     /** Whether a moment can be shown now: the screen is on and the watch isn't locked. */
     fun onScreen(): Boolean = power.isInteractive && !keyguard.isKeyguardLocked
 
-    /** The card is taken off the list, and nothing waits to be shown: it is no longer so – everything was deleted, congratulations were turned off. */
+    /** The card is taken off the list, and no goal waits to be shown: it is no longer so – everything was deleted, congratulations were turned off. */
     fun withdraw() {
-        take()
+        takeGoals()
         notifications.cancel(ID)
     }
 
@@ -172,32 +217,34 @@ class Congratulator(private val context: Context, private val scope: CoroutineSc
 
         /** "Cel kroków osiągnięty", and the like. */
         fun title(moment: Congrats.Moment): Int = when (moment) {
+            Congrats.Moment.TIME_TO_MOVE -> R.string.notif_move_nudge_title
+            Congrats.Moment.HOUR_COUNTED -> R.string.notif_hour_counted_title
             Congrats.Moment.STEPS -> R.string.congrats_steps
             Congrats.Moment.ENERGY -> R.string.congrats_energy
             Congrats.Moment.MOVE -> R.string.congrats_move
             Congrats.Moment.ALL -> R.string.congrats_all
         }
 
-        /** The color of what [moment] is about; all three together have the hours', which close the day's ring. */
+        /** The color of what [moment] is about; all three together have the hours', which close the day's ring, as the hour's own two have. */
         fun color(moment: Congrats.Moment): Int = when (moment) {
             Congrats.Moment.STEPS -> R.color.health_steps
             Congrats.Moment.ENERGY -> R.color.health_energy
-            Congrats.Moment.MOVE, Congrats.Moment.ALL -> R.color.health_move
+            else -> R.color.health_move
         }
 
         fun icon(moment: Congrats.Moment): Int = when (moment) {
             Congrats.Moment.STEPS -> R.drawable.ic_footprint
             Congrats.Moment.ENERGY -> R.drawable.ic_local_fire_department
-            Congrats.Moment.MOVE -> R.drawable.ic_directions_walk
             Congrats.Moment.ALL -> R.drawable.ic_celebration
+            else -> R.drawable.ic_directions_walk
         }
 
-        /** The goal reached, written out: "8 000 kroków", "450 kcal", "10 godz."; null for all three, which name none. */
+        /** The goal reached, written out: "8 000 kroków", "450 kcal", "10 godz."; null for the moments that name none. */
         fun target(context: Context, moment: Congrats.Moment, goals: CongratsGoals, locale: Locale): String? = when (moment) {
             Congrats.Moment.STEPS -> Format.together(context.resources.getQuantityString(R.plurals.count_steps, goals.steps, Format.number(goals.steps, locale)))
             Congrats.Moment.ENERGY -> Format.kcal(goals.energyKcal * Energy.CAL_PER_KCAL, locale, context.getString(R.string.unit_kcal))
             Congrats.Moment.MOVE -> Format.together(context.resources.getQuantityString(R.plurals.unit_hours, goals.hours, goals.hours))
-            Congrats.Moment.ALL -> null
+            else -> null
         }
     }
 }

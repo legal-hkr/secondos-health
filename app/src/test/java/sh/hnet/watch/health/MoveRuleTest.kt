@@ -82,14 +82,14 @@ class MoveRuleTest {
         assertEquals(60 * 60L, java.time.Duration.between(MoveRule.nextReminder(first), MoveRule.nextReminder(MoveRule.nextReminder(first))).seconds)
     }
 
-    @Test fun aReminderIsLookedAfterUntilItsHourIsOver() {
+    @Test fun aReminderIsLookedAfterWhileItsHourLasts() {
         // Every two minutes, on the minute
         assertEquals(at("2026-12-21T10:52:00"), MoveRule.nextLook(at("2026-12-21T10:50:03")))
         assertEquals(at("2026-12-21T10:58:00"), MoveRule.nextLook(at("2026-12-21T10:56:40")))
-        // The last time just after the hour: its last steps are in by then
-        assertEquals(at("2026-12-21T11:00:05"), MoveRule.nextLook(at("2026-12-21T10:58:01")))
-        assertEquals(at("2026-12-21T11:00:05"), MoveRule.hourOver(at("2026-12-21T10:50:03")))
-        assertEquals(at("2026-12-22T00:00:05"), MoveRule.hourOver(at("2026-12-21T23:59:59")))
+        // Not into the next hour, whose beginning ends it all
+        assertEquals(null, MoveRule.nextLook(at("2026-12-21T10:58:01")))
+        assertEquals(at("2026-12-21T11:00:00"), MoveRule.hourEnds(at("2026-12-21T10:50:03")))
+        assertEquals(at("2026-12-22T00:00:00"), MoveRule.hourEnds(at("2026-12-21T23:59:59")))
     }
 
     @Test fun theTimesAreAlwaysAheadWhateverTheClocksDo() {
@@ -97,14 +97,14 @@ class MoveRuleTest {
         val before = at("2026-03-29T01:20:00")
         assertEquals(at("2026-03-29T01:50:00"), MoveRule.nextReminder(before))
         assertEquals(at("2026-03-29T03:50:00"), MoveRule.nextReminder(at("2026-03-29T01:50:00")))
-        assertEquals(at("2026-03-29T03:00:05"), MoveRule.hourOver(at("2026-03-29T01:55:00")))
+        assertEquals(at("2026-03-29T03:00:00"), MoveRule.hourEnds(at("2026-03-29T01:55:00")))
         // Lord Howe Island sets its clocks by half an hour: through that night no time asked for lies behind
         val island = ZoneId.of("Australia/Lord_Howe")
         var now = ZonedDateTime.of(java.time.LocalDateTime.parse("2026-04-05T00:00:00"), island)
         repeat(4 * 60) {
             assertEquals(true, MoveRule.nextReminder(now).isAfter(now))
-            assertEquals(true, MoveRule.nextLook(now).isAfter(now))
-            assertEquals(true, MoveRule.hourOver(now).isAfter(now))
+            assertEquals(true, MoveRule.nextLook(now)?.isAfter(now) ?: true)
+            assertEquals(true, MoveRule.hourEnds(now).isAfter(now))
             now = now.plusMinutes(1)
         }
     }

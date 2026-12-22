@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -71,6 +72,9 @@ class CongratsActivity : ComponentActivity() {
     /** What is still to be shown; a goal reached while this is on screen joins the line. */
     private var moments by mutableStateOf(emptyList<Congrats.Moment>())
     private var goals by mutableStateOf(CongratsGoals(0, 0, 0))
+
+    /** What is said of an hour on the move, if anything is. */
+    private var hour by mutableStateOf<Congratulator.Hour?>(null)
     private var at = 0L
 
     /** No card in place of a moment that couldn't be shown: it is the night Zdrowie keeps quiet in. */
@@ -90,12 +94,12 @@ class CongratsActivity : ComponentActivity() {
         }
         // The start may have waited its turn while the screen went off
         if (!congratulator.onScreen()) {
-            if (!quiet) congratulator.later(moments, goals, at)
+            unseen()
             finish()
             return
         }
         setContent {
-            HealthTheme { CongratsScreen(moments, goals, onDone = ::finish) }
+            HealthTheme { CongratsScreen(moments, goals, hour, onDone = ::finish) }
         }
     }
 
@@ -111,20 +115,34 @@ class CongratsActivity : ComponentActivity() {
 
     override fun onStop() {
         if (!isFinishing) {
-            if (!seen && !quiet && moments.isNotEmpty()) congratulator.later(moments, goals, at)
+            if (!seen) unseen()
             finish()
         }
         super.onStop()
     }
 
+    /** Nobody could see it: what it was to say waits for the next look – the hour's own without another stir. */
+    private fun unseen() {
+        val said = hour
+        val reached = moments.filter { it != said?.moment }
+        if (!quiet && reached.isNotEmpty()) congratulator.later(reached, goals, at)
+        if (said != null) congratulator.wait(said)
+    }
+
     /** False when [intent] names no moment. */
     private fun take(intent: Intent): Boolean {
         val named = intent.getIntArrayExtra(MOMENTS)?.asList()?.mapNotNull { Congrats.Moment.entries.getOrNull(it) }.orEmpty()
-        if (named.isEmpty()) return false
-        moments = moments + named
-        goals = CongratsGoals(intent.getIntExtra(STEPS, 0), intent.getIntExtra(ENERGY, 0), intent.getIntExtra(HOURS, 0))
-        at = intent.getLongExtra(AT, System.currentTimeMillis())
-        quiet = intent.getBooleanExtra(QUIET, false)
+        val said = intent.getIntExtra(HOUR, -1).let { Congrats.Moment.entries.getOrNull(it) }
+            ?.let { Congratulator.Hour(it, intent.getLongExtra(HOUR_UNTIL, 0), intent.getIntExtra(HOUR_HOURS, 0), intent.getIntExtra(HOUR_GOAL, 0)) }
+        val line = Congrats.line(named, said?.moment)
+        if (line.isEmpty()) return false
+        if (said != null) hour = said
+        if (named.isNotEmpty()) {
+            goals = CongratsGoals(intent.getIntExtra(STEPS, 0), intent.getIntExtra(ENERGY, 0), intent.getIntExtra(HOURS, 0))
+            at = intent.getLongExtra(AT, System.currentTimeMillis())
+            quiet = intent.getBooleanExtra(QUIET, false)
+        }
+        moments = moments + line
         return true
     }
 
@@ -135,21 +153,31 @@ class CongratsActivity : ComponentActivity() {
         private const val HOURS = "hours"
         private const val AT = "at"
         private const val QUIET = "quiet"
+        private const val HOUR = "hour"
+        private const val HOUR_UNTIL = "hour_until"
+        private const val HOUR_HOURS = "hour_hours"
+        private const val HOUR_GOAL = "hour_goal"
 
-        /** [at]: when the goals were reached, for the card this becomes if it can't be shown – unless it is to stay [quiet]. */
-        fun intent(context: Context, moments: List<Congrats.Moment>, goals: CongratsGoals, at: Long, quiet: Boolean): Intent = Intent(context, CongratsActivity::class.java)
+        /**
+         * [moments] of goals – the day's were [goals], reached at [at], for the card this becomes if it can't be shown,
+         * unless it is to stay [quiet] –, and what is said of an [hour] on the move.
+         */
+        fun intent(context: Context, moments: List<Congrats.Moment>, goals: CongratsGoals?, at: Long, hour: Congratulator.Hour?, quiet: Boolean): Intent = Intent(context, CongratsActivity::class.java)
             .putExtra(MOMENTS, IntArray(moments.size) { moments[it].ordinal })
-            .putExtra(STEPS, goals.steps)
-            .putExtra(ENERGY, goals.energyKcal)
-            .putExtra(HOURS, goals.hours)
+            .putExtra(STEPS, goals?.steps ?: 0)
+            .putExtra(ENERGY, goals?.energyKcal ?: 0)
+            .putExtra(HOURS, goals?.hours ?: 0)
             .putExtra(AT, at)
             .putExtra(QUIET, quiet)
+            .apply {
+                if (hour != null) putExtra(HOUR, hour.moment.ordinal).putExtra(HOUR_UNTIL, hour.until).putExtra(HOUR_HOURS, hour.hours).putExtra(HOUR_GOAL, hour.goal)
+            }
     }
 }
 
 /** [moments] one after another; [onDone] after the last, or after a tap. */
 @Composable
-private fun CongratsScreen(moments: List<Congrats.Moment>, goals: CongratsGoals, onDone: () -> Unit) {
+private fun CongratsScreen(moments: List<Congrats.Moment>, goals: CongratsGoals, hour: Congratulator.Hour?, onDone: () -> Unit) {
     var index by remember { mutableIntStateOf(0) }
     val moment = moments.getOrNull(index)
     if (moment == null) {
@@ -159,8 +187,13 @@ private fun CongratsScreen(moments: List<Congrats.Moment>, goals: CongratsGoals,
     // Each moment is its own dialog, with its own time: it comes and goes as dialogs do, and the next one comes once
     // it has gone
     key(index) {
-        Moment(all = moment == Congrats.Moment.ALL, onGone = { tapped -> if (tapped) onDone() else index++ }) {
-            if (moment == Congrats.Moment.ALL) AllReached(goals) else GoalReached(moment, goals)
+        Moment(moment, onGone = { tapped -> if (tapped) onDone() else index++ }) {
+            when (moment) {
+                Congrats.Moment.ALL -> AllReached(goals)
+                Congrats.Moment.TIME_TO_MOVE -> OfTheHour(moment, stringResource(R.string.notif_move_nudge_text), onDisc = false)
+                Congrats.Moment.HOUR_COUNTED -> OfTheHour(moment, stringResource(R.string.notif_hour_counted_text, hour?.hours ?: 0, hour?.goal ?: 0), onDisc = true)
+                else -> GoalReached(moment, goals)
+            }
         }
     }
 }
@@ -171,7 +204,7 @@ private fun CongratsScreen(moments: List<Congrats.Moment>, goals: CongratsGoals,
  * dialog keeps what it shows until that is over, so what it shows is let go of exactly then.
  */
 @Composable
-private fun Moment(all: Boolean, onGone: (tapped: Boolean) -> Unit, content: @Composable () -> Unit) {
+private fun Moment(moment: Congrats.Moment, onGone: (tapped: Boolean) -> Unit, content: @Composable () -> Unit) {
     // Shown from the first frame on, so that the dialog comes in as dialogs do
     var visible by remember { mutableStateOf(false) }
     var tapped by remember { mutableStateOf(false) }
@@ -187,13 +220,13 @@ private fun Moment(all: Boolean, onGone: (tapped: Boolean) -> Unit, content: @Co
     }
     // The dialog's own little container stays unseen: the picture is the content
     val colors = ConfirmationDialogDefaults.colors(iconContainerColor = Color.Transparent)
-    if (all) {
+    if (moment == Congrats.Moment.ALL) {
         // The one that leaves its content the whole screen
         ConfirmationDialog(visible = visible, onDismissRequest = { visible = false }, curvedText = null, modifier = tap, colors = colors, durationMillis = ALL_MS, content = shown)
     } else {
         // The words stand under the shape as part of the one picture: shape and words are fitted to the screen
         // together, which the dialog's own slot for text doesn't do at the largest font
-        ConfirmationDialog(visible = visible, onDismissRequest = { visible = false }, text = null, modifier = tap, colors = colors, durationMillis = MOMENT_MS, content = shown)
+        ConfirmationDialog(visible = visible, onDismissRequest = { visible = false }, text = null, modifier = tap, colors = colors, durationMillis = duration(moment), content = shown)
     }
 }
 
@@ -238,6 +271,41 @@ private fun GoalReached(moment: Congrats.Moment, goals: CongratsGoals) {
     }
 }
 
+/** How long a moment stays: the reminder asks for something in a whole sentence, and is given the time to be read. */
+private fun duration(moment: Congrats.Moment): Long = when (moment) {
+    Congrats.Moment.TIME_TO_MOVE -> REMINDER_MS
+    Congrats.Moment.HOUR_COUNTED -> HOUR_MS
+    else -> MOMENT_MS
+}
+
+/**
+ * What is said of an hour on the move (design board HN16): the walker in the hours' sky – on a disc once the hour
+ * counted – over the words, no ring; one gentle haptic.
+ */
+@Composable
+private fun OfTheHour(moment: Congrats.Moment, text: String, onDisc: Boolean) {
+    val haptics = LocalHapticFeedback.current
+    val sky = colorResource(R.color.health_move)
+    LaunchedEffect(Unit) { haptics.performHapticFeedback(HapticFeedbackType.Confirm) }
+    // At the sides the dialog's own margin is enough: with more the words break sooner than on the board
+    Fitted(Modifier.fillMaxSize().padding(vertical = EDGE_BOTTOM)) {
+        Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }, horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(HOUR_PICTURE).background(if (onDisc) sky else Color.Transparent, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(
+                    painterResource(Congratulator.icon(moment)),
+                    contentDescription = null,
+                    modifier = Modifier.size(if (onDisc) HOUR_ICON_ON_DISC else HOUR_ICON),
+                    tint = if (onDisc) colorResource(R.color.health_move_on) else sky,
+                )
+            }
+            Spacer(Modifier.height(GAP))
+            Text(stringResource(Congratulator.title(moment)), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(GAP / 2))
+            Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        }
+    }
+}
+
 /** The last of the three: the day's picture itself, closed and in bloom, with what is said inside the bloom; two haptics. */
 @Composable
 private fun AllReached(goals: CongratsGoals) {
@@ -269,6 +337,8 @@ private fun AllReached(goals: CongratsGoals) {
 /** About two seconds for a goal (SPEC §3.4); a little longer for all three, where there is a picture to take in. */
 private const val MOMENT_MS = 2000L
 private const val ALL_MS = 3000L
+private const val REMINDER_MS = 4000L
+private const val HOUR_MS = 3000L
 
 /** Between the two haptics of all three. */
 private const val PULSE_MS = 250L
@@ -278,6 +348,11 @@ private val SHAPE = 128.dp
 private val GOAL_SHAPE = ScallopShape(9)
 private val ICON = 52.dp
 private val GAP = 8.dp
+
+// The hour's two (board HN16): the walker alone, or smaller on its disc
+private val HOUR_PICTURE = 40.dp
+private val HOUR_ICON = 36.dp
+private val HOUR_ICON_ON_DISC = 24.dp
 
 /** What the round screen leaves of itself to a picture with words at its lower end. */
 private val EDGE_TOP = 8.dp

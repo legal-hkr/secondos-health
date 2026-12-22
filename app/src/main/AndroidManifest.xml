@@ -23,6 +23,8 @@
     <!-- An attempt to measure the step length holds the watch awake for its six minutes at most: the app's own
          clock, which turns GPS off again, runs only while the watch is awake. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- The short stir of the move reminder and of its hour's "Godzina zaliczona", which have no notification -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- The notification of a goal reached while the screen was off (design SPEC §3.4). A permission only from
          Android 13 on; the watch's Android 11 knows none for it. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />

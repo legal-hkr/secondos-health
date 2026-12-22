@@ -87,14 +87,13 @@
     <string name="label_goal_congrats">Gratulacje za cele</string>
     <string name="channel_congrats">Gratulacje</string>
 
-    <!-- The move reminder and the hour's congratulation (design SPEC §3.4a, revision 5): the notification, the switch, the channel -->
+    <!-- The move reminder and the hour's congratulation (design SPEC §3.4a, revision 5; on the whole screen only, owner, 22 Dec 2026): what they say, the switch -->
     <string name="notif_move_nudge_title">Czas na ruch</string>
     <string name="notif_move_nudge_text">Chwila ruchu zaliczy tę godzinę.</string>
     <string name="notif_hour_counted_title">Godzina zaliczona</string>
     <string name="notif_hour_counted_text">W ruchu: %1$d z %2$d godz.</string>
     <string name="label_move_reminder">Przypomnienie o ruchu</string>
     <string name="desc_move_reminder">10 min przed końcem godziny bez ruchu</string>
-    <string name="channel_move_reminders">Przypomnienia o ruchu</string>
 
     <!-- Not in the handoff (owner, 21 Dec 2026, his own words): the switch that keeps Zdrowie quiet at night; the night's hours stand under it -->
     <string name="label_quiet_nights">Wyłącz powiadomienia w nocy</string>

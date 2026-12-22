@@ -1,6 +1,7 @@
 package sh.hnet.watch.health
 
 import android.app.Application
+import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -43,6 +44,7 @@ import sh.hnet.watch.health.heart.HeartRate
 import sh.hnet.watch.health.move.MoveReminder
 import sh.hnet.watch.health.move.Wrist
 import sh.hnet.watch.health.notice.Night
+import sh.hnet.watch.health.notice.Notices
 import sh.hnet.watch.health.congrats.CongratsGoals
 import sh.hnet.watch.health.congrats.Congratulator
 import sh.hnet.watch.health.profile.Profile
@@ -74,7 +76,7 @@ class HealthApplication : Application() {
     private val opened = MutableStateFlow<Store?>(null)
 
     /** Tells of goals reached: on screen, or as a notification. */
-    val congratulator by lazy { Congratulator(this, scope) }
+    val congratulator by lazy { Congratulator(this) }
 
     private val power by lazy { getSystemService(PowerManager::class.java) }
 
@@ -202,6 +204,7 @@ class HealthApplication : Application() {
             }
             // Congratulations turned off: the card of a goal reached before goes with it
             scope.launch { opened.profile.values.map { it.congratulations }.distinctUntilChanged().collect { on -> if (!on) congratulator.withdraw() } }
+            Notices.channels(this@HealthApplication, getSystemService(NotificationManager::class.java))
             // The reminder at ten to the hour, from now on
             wrist.start()
             moveReminder = MoveReminder(this@HealthApplication, opened, wrist).also { it.start() }

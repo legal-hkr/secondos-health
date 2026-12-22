@@ -293,6 +293,16 @@ class Profile(private val context: Context) {
         context.profileStore.edit { it[MOVE_REMINDER] = on }
     }
 
+    /**
+     * The last hour a move reminder came for (its first minute, minutes since 1970; negative once the hour counted
+     * and that was said; 0: none): a process that begins again in that hour goes on from there and reminds nobody twice.
+     */
+    suspend fun remindedHour(): Long = context.profileStore.data.catch { e -> if (e is IOException) emit(emptyPreferences()) else throw e }.first()[REMINDED_HOUR] ?: 0
+
+    suspend fun setRemindedHour(hour: Long) {
+        context.profileStore.edit { it[REMINDED_HOUR] = hour }
+    }
+
     /** The profile's first showing is over: it isn't put before the user again. */
     suspend fun setAsked() {
         context.profileStore.edit { it[ASKED] = true }
@@ -306,6 +316,7 @@ class Profile(private val context: Context) {
         val MOVE_REMINDER = booleanPreferencesKey(MOVE_REMINDER_KEY)
         val QUIET_NIGHTS = booleanPreferencesKey(QUIET_NIGHTS_KEY)
         val HEART_INTERVAL = intPreferencesKey(HEART_INTERVAL_KEY)
+        val REMINDED_HOUR = longPreferencesKey("reminded_hour")
         val MEASURED_STRIDE = intPreferencesKey("measured_stride_mm")
         val MEASURED_STRIDE_DAY = longPreferencesKey("measured_stride_day")
 

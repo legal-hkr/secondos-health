@@ -12,7 +12,7 @@ import androidx.core.graphics.createBitmap
 import sh.hnet.watch.health.R
 
 /**
- * What Zdrowie's notifications share (design SPEC §3.4 and §3.4a, revision 5): the channels, and the picture a notification
+ * What Zdrowie's notifications share (design SPEC §3.4, revision 5): the channel, and the picture a notification
  * carries – the symbol of what it is about, in its measure's color, which the launcher shows in place of the app's
  * icon.
  */
@@ -20,28 +20,22 @@ object Notices {
     /** "Gratulacje": a goal reached while the screen was off. */
     const val CONGRATULATIONS = "congratulations"
 
-    /** "Przypomnienia o ruchu": the reminder at ten to the hour, and the congratulation on the hour that then counts (SPEC §3.4a). */
-    const val MOVE_REMINDERS = "move_reminders"
-
     /**
-     * The channels as they are to be: made again whenever something is posted – their names follow the language.
+     * The channel as it is to be: made again whenever something is posted – its name follows the language.
      * Default importance, so that the launcher shows them as it shows notifications, and one short stir instead of
      * the system's own, longer pattern: "a short haptic" (SPEC §3.4). The watch has nothing to sound with. What a
      * channel is made with stays: importance and vibration are the user's to change from then on, not the app's.
      */
     fun channels(context: Context, manager: NotificationManager) {
-        for ((id, name) in listOf(CONGRATULATIONS to R.string.channel_congrats, MOVE_REMINDERS to R.string.channel_move_reminders)) {
-            manager.createNotificationChannel(
-                NotificationChannel(id, context.getString(name), NotificationManager.IMPORTANCE_DEFAULT).apply {
-                    enableVibration(true)
-                    vibrationPattern = SHORT
-                    setSound(null, null)
-                },
-            )
-        }
-        // What congratulations were first posted on, silent, while they were called praise (image secondos-99). Asked
-        // for first: deleting writes the system's notification settings anew every time, also for a channel long gone
-        if (manager.getNotificationChannel(LEGACY) != null) manager.deleteNotificationChannel(LEGACY)
+        manager.createNotificationChannel(
+            NotificationChannel(CONGRATULATIONS, context.getString(R.string.channel_congrats), NotificationManager.IMPORTANCE_DEFAULT).apply {
+                enableVibration(true)
+                vibrationPattern = SHORT
+                setSound(null, null)
+            },
+        )
+        // Asked for first: deleting writes the system's notification settings anew every time, also for a channel long gone
+        for (id in LEGACY) if (manager.getNotificationChannel(id) != null) manager.deleteNotificationChannel(id)
     }
 
     /**
@@ -63,9 +57,15 @@ object Notices {
         return Icon.createWithBitmap(bitmap)
     }
 
-    private const val LEGACY = "praise"
+    /**
+     * Channels there were: congratulations, silent, while they were called praise (image secondos-99); and the move
+     * reminder with its hour's congratulation, which are said on the whole screen only (owner, 22 Dec 2026).
+     */
+    private val LEGACY = listOf("praise", "move_reminders")
+
     /** One stir of a tenth of a second. A channel keeps what it was made with: another length takes another channel. */
-    private val SHORT = longArrayOf(0, 100)
+    private val SHORT = longArrayOf(0, STIR_MS)
+    const val STIR_MS = 100L
     private const val PICTURE_DP = 48
     private const val ON_DISC = 0.22f
     private const val ALONE = 0.08f

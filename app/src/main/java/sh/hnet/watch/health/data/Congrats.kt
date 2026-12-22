@@ -22,8 +22,11 @@ object Congrats {
 
     private const val GOALS = STEPS or ENERGY or MOVE
 
-    /** What is shown: a goal's own moment, or the one for all three. */
-    enum class Moment { STEPS, ENERGY, MOVE, ALL }
+    /**
+     * What is shown on the whole screen: a goal's own moment, or the one for all three; and the two of an hour on
+     * the move ([sh.hnet.watch.health.move.MoveReminder]) – the reminder, and that the hour then counted.
+     */
+    enum class Moment { STEPS, ENERGY, MOVE, ALL, TIME_TO_MOVE, HOUR_COUNTED }
 
     /** What [day] has to be congratulated for, by the goals it has itself: each goal reached, and all three together. */
     fun earned(day: Day): Int {
@@ -52,4 +55,10 @@ object Congrats {
      * as they were reached – or the one for all three alone, which says the rest.
      */
     fun together(waiting: List<Moment>, more: List<Moment>): List<Moment> = (waiting + more).distinct().let { if (Moment.ALL in it) listOf(Moment.ALL) else it }
+
+    /**
+     * What is shown one after another: the [goals]' moments, then the [hour]'s – not where the day's goal of hours
+     * is among the goals: that hour is what reached it, and one congratulation says it (the design: one, not two).
+     */
+    fun line(goals: List<Moment>, hour: Moment?): List<Moment> = goals + listOfNotNull(hour.takeIf { Moment.MOVE !in goals && Moment.ALL !in goals })
 }
