@@ -386,7 +386,8 @@ private fun Controls(session: Session, time: Long, workouts: Workouts) {
                 onCheckedChange = { if (running) workouts.pause() else workouts.resume() },
                 modifier = Modifier.touchTargetAwareSize(IconToggleButtonDefaults.LargeSize).semantics { contentDescription = pause },
                 colors = IconToggleButtonDefaults.colors(checkedContainerColor = primary, checkedContentColor = onPrimary, uncheckedContainerColor = primary, uncheckedContentColor = onPrimary),
-                shapes = IconToggleButtonDefaults.variantAnimatedShapes(uncheckedShape = CircleShape, checkedShape = MaterialTheme.shapes.medium),
+                // As the player's: what stops is a circle, what goes on a rounded square (owner, 23 Dec 2026)
+                shapes = IconToggleButtonDefaults.variantAnimatedShapes(uncheckedShape = MaterialTheme.shapes.medium, checkedShape = CircleShape),
             ) {
                 Icon(painterResource(if (running) R.drawable.ic_pause else R.drawable.ic_play_arrow), contentDescription = null, modifier = Modifier.size(IconToggleButtonDefaults.LargeIconSize))
             }

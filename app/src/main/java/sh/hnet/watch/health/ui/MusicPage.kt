@@ -236,7 +236,7 @@ private fun PlayPauseButton(music: PlaybackInfo, playback: Playback) {
         if (music.buffering) {
             CircularProgressIndicator(Modifier.size(IconToggleButtonDefaults.LargeIconSize))
         } else {
-            Icon(painterResource(if (playing) R.drawable.ic_playback_pause else R.drawable.ic_playback_play), contentDescription = null, modifier = Modifier.size(IconToggleButtonDefaults.LargeIconSize))
+            Icon(painterResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play_arrow), contentDescription = null, modifier = Modifier.size(IconToggleButtonDefaults.LargeIconSize))
         }
     }
 }
