@@ -80,10 +80,17 @@ data class Ledger(@PrimaryKey val id: Int = 0, val count: Long, val elapsed: Lon
 /**
  * What the phone has taken of a quarter of an hour (LOGIKA §29): the quarter by its first minute (minutes since 1970,
  * UTC) with its steps, their distance and their energy (calories) as they were when the phone said it had written
- * them down. A quarter whose minutes now add up to something else is the phone's to get again.
+ * them down. A quarter whose minutes now add up to something else is the phone's to get again. [parts]: in how many
+ * parts it got it ([ForPhone.parts]; 0: whole).
  */
 @Entity(tableName = "sent")
-data class Sent(@PrimaryKey val quarter: Long, val steps: Int, val distance: Long, @ColumnInfo(defaultValue = "0") val energy: Long = 0)
+data class Sent(
+    @PrimaryKey val quarter: Long,
+    val steps: Int,
+    val distance: Long,
+    @ColumnInfo(defaultValue = "0") val energy: Long = 0,
+    @ColumnInfo(defaultValue = "0") val parts: Int = 0,
+)
 
 /**
  * One row: when the phone last took anything (the wall clock's milliseconds), for "Przesłano: dziś, 10:40", and which
@@ -106,8 +113,19 @@ object Kinds {
     /** The heart rate: its measurements, and the days' resting one. */
     const val HEART = 4
 
+    /** Workouts, with how high they climbed. */
+    const val WORKOUTS = 8
+
+    /** The ways of workouts measured with GPS: they go with their workouts. */
+    const val ROUTES = 16
+
+    const val ALL = STEPS or ENERGY or HEART or WORKOUTS or ROUTES
+
     /** The kinds a quarter of an hour is made of: it goes whole, or not at all. */
     const val OF_QUARTERS = STEPS or ENERGY
+
+    /** The kinds a workout has something of: of the steps, the way of one that carries; the energy is in the quarters. */
+    const val OF_WORKOUTS = STEPS or HEART or WORKOUTS or ROUTES
 
     /**
      * The kinds a phone that takes [asked] didn't take when it [had] what it has: what is kept of those is its to get
@@ -269,11 +287,11 @@ interface StepDao {
     }
 
     // For the phone: the quarters as the minutes have them – from [from], a quarter's first minute: minutes left over
-    // from before, written under a clock that was wrong, are nobody's to send – and what the phone took of them. Only
-    // those with steps: a phone that knows no workouts takes a quarter without any for nothing to write, and would
-    // never get its energy (LOGIKA §52, piece 5)
-    @Query("SELECT (minute / 15) * 15 AS quarter, SUM(steps) AS steps, SUM(distance) AS distance, SUM(energy) AS energy FROM minute WHERE minute >= :from AND minute < :until GROUP BY minute / 15 HAVING SUM(steps) > 0 ORDER BY minute / 15")
-    suspend fun quarters(from: Long, until: Long): List<Quarter>
+    // from before, written under a clock that was wrong, are nobody's to send – and what the phone took of them. Those
+    // without steps, the energy of a workout alone, only [all] told: a phone that knows no workouts takes such a quarter
+    // for nothing to write, and would never get its energy (LOGIKA §52, piece 5)
+    @Query("SELECT (minute / 15) * 15 AS quarter, SUM(steps) AS steps, SUM(distance) AS distance, SUM(energy) AS energy FROM minute WHERE minute >= :from AND minute < :until GROUP BY minute / 15 HAVING SUM(steps) > 0 OR (:all AND SUM(energy) > 0) ORDER BY minute / 15")
+    suspend fun quarters(from: Long, until: Long, all: Boolean): List<Quarter>
 
     @Query("SELECT * FROM sent")
     suspend fun sent(): List<Sent>
@@ -313,6 +331,12 @@ interface StepDao {
     @Query("UPDATE heartday SET sentResting = 0 WHERE sentResting != 0")
     suspend fun forgetRestingSent()
 
+    @Query("UPDATE workout SET sent = :kinds WHERE id = :workout")
+    suspend fun setWorkoutSent(workout: Long, kinds: Int)
+
+    @Query("UPDATE workout SET sent = 0 WHERE sent != 0")
+    suspend fun forgetWorkoutsSent()
+
     @Query("SELECT * FROM sync WHERE id = 0")
     suspend fun sync(): Sync?
 
@@ -323,7 +347,8 @@ interface StepDao {
      * The data are asked for by [phone], which takes [kinds] of them. Another phone than the one that took the last
      * has taken nothing: it gets everything kept (owner's D117), and "Przesłano" starts anew. The same phone taking a
      * kind it didn't take before gets what is kept of that kind – for one of a quarter's kinds the quarters again,
-     * whole; the heart rate brings none of them back (owner: there is more and more to send).
+     * whole; the heart rate brings none of them back (owner: there is more and more to send). A workout remembers
+     * itself which kinds it went with ([WorkoutDao.unsent]).
      */
     @Transaction
     suspend fun forPhone(phone: String, kinds: Int) {
@@ -335,7 +360,10 @@ interface StepDao {
             forgetHeartSent()
             forgetRestingSent()
         }
-        if (another) forgetSync()
+        if (another) {
+            forgetWorkoutsSent()
+            forgetSync()
+        }
     }
 
     @Query("SELECT * FROM sync WHERE id = 0")
@@ -358,6 +386,14 @@ interface StepDao {
         forgetSentWithoutMinutes()
         if (heart.isNotEmpty()) setHeartSent(heart)
         for ((day, bpm) in resting) setRestingSent(day, bpm)
+        put(Sync(takenAt = at, phone = phone, kinds = kinds))
+    }
+
+    /** [phone] has written [workout] down, at [at], with [with] of the [kinds] of data it takes. Deleted meanwhile, there is nothing to remember. */
+    @Transaction
+    suspend fun workoutTaken(workout: Long, with: Int, at: Long, phone: String, kinds: Int) {
+        forPhone(phone, kinds)
+        setWorkoutSent(workout, with)
         put(Sync(takenAt = at, phone = phone, kinds = kinds))
     }
 
@@ -590,10 +626,11 @@ private fun markCongratulated(connection: SQLiteConnection) {
 // a day was congratulated for; 6: nothing new to keep – the hours on the move are counted by another rule; 7: the heart
 // rate (heart, heartday); 8: nothing new to keep – fewer steps make an hour on the move; 9: what
 // the phone has of the heart rate; 10: the workouts (workout, workoutpause, workoutheart, workoutroute) and their part
-// of the minutes; 11: why a workout was paused, what a strength training was to be and its sets (workoutset), minutes of the one under way that wait (workoutminute)
+// of the minutes; 11: why a workout was paused, what a strength training was to be and its sets (workoutset), minutes of the one under way that wait (workoutminute);
+// 12: what the phone has of the workouts, and in how many parts it got a quarter
 @Database(
     entities = [Minute::class, Day::class, Ledger::class, Sent::class, Sync::class, Heart::class, HeartDay::class, Workout::class, WorkoutPause::class, WorkoutHeart::class, WorkoutPosition::class, WorkoutSet::class, WorkoutMinute::class],
-    version = 11,
+    version = 12,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3, spec = HoursOfDays::class),
@@ -605,6 +642,7 @@ private fun markCongratulated(connection: SQLiteConnection) {
         AutoMigration(from = 8, to = 9),
         AutoMigration(from = 9, to = 10, spec = WayOfSteps::class),
         AutoMigration(from = 10, to = 11),
+        AutoMigration(from = 11, to = 12),
     ],
 )
 abstract class HealthDatabase : RoomDatabase() {

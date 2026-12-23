@@ -187,12 +187,19 @@ object Recorder {
     /**
      * What the phone is to get: of [quarters] – the closed quarters as the minutes have them now, in order – those
      * it hasn't taken, and those it took with other sums ([sent]): steps the counter handed over late land in a
-     * quarter that has gone already. [limit] at most, the oldest first.
+     * quarter that has gone already. Also those it took in fewer parts than they have – their
+     * [parts] by the quarter –, as a phone that knew no workouts took them whole; in more, a workout being deleted since,
+     * is no reason. [limit] at most, the oldest first.
      */
-    fun pending(quarters: List<Quarter>, sent: List<Sent>, limit: Int): List<Quarter> {
+    fun pending(quarters: List<Quarter>, sent: List<Sent>, limit: Int, parts: Map<Long, List<Part>> = emptyMap()): List<Quarter> {
         val taken = sent.associateBy { it.quarter }
         return quarters.asSequence()
-            .filter { quarter -> taken[quarter.quarter].let { it == null || it.steps != quarter.steps || it.distance != quarter.distance || it.energy != quarter.energy } }
+            .filter { quarter ->
+                taken[quarter.quarter].let {
+                    it == null || it.steps != quarter.steps || it.distance != quarter.distance || it.energy != quarter.energy ||
+                        it.parts < (parts[quarter.quarter]?.size ?: 0)
+                }
+            }
             .take(limit)
             .toList()
     }

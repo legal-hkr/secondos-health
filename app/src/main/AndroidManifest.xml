@@ -169,7 +169,7 @@
 
         <provider
             android:name=".provider.HealthProvider"
-            android:authorities="sh.hnet.watch.health.data"
+            android:authorities="sh.hnet.watch.health.data;sh.hnet.watch.health.workouts"
             android:exported="true"
             android:permission="sh.hnet.watch.permission.HEALTH" />
 

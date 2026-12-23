@@ -20,7 +20,8 @@ import kotlinx.coroutines.flow.Flow
  * all its times are counted from there; another one after the app stopped means another start of the watch. [plan]:
  * what a strength training was to be ([sh.hnet.watch.health.workout.Plan.written]; empty for the other kinds).
  * [measured]: for how much of [active] the way was measured, where that ended before the workout did – the battery
- * was low –; null: all along. Kept until it is deleted.
+ * was low –; null: all along. [sent]: the kinds of data the phone took it with ([Kinds]; 0: it hasn't got it). Kept
+ * until it is deleted.
  */
 @Entity(tableName = "workout", indices = [Index("start")])
 data class Workout(
@@ -40,6 +41,7 @@ data class Workout(
     val highestHeart: Int = 0,
     @ColumnInfo(defaultValue = "") val plan: String = "",
     val measured: Long? = null,
+    @ColumnInfo(defaultValue = "0") val sent: Int = 0,
 )
 
 /** A pause of a workout, in milliseconds since 1970; [until] 0: the one it is in. [halt]: why, by [sh.hnet.watch.health.workout.Halt]'s key. */
@@ -169,6 +171,21 @@ interface WorkoutDao {
     /** The workouts there have been, the latest first. */
     @Query("SELECT * FROM workout WHERE running = 0 ORDER BY start DESC")
     fun observeAll(): Flow<List<Workout>>
+
+    /**
+     * The first workout the phone lacks something of, taking [kinds] of data: one that is over by [now] (written under
+     * a clock that ran ahead it waits for its time) and none of [except].
+     */
+    @Query("SELECT * FROM workout WHERE running = 0 AND id NOT IN (:except) AND `end` <= :now AND (sent & :kinds) != :kinds ORDER BY start LIMIT 1")
+    suspend fun unsent(kinds: Int, except: List<Long>, now: Long): Workout?
+
+    /** How many of the workouts that are over the phone hasn't got at all. */
+    @Query("SELECT COUNT(*) FROM workout WHERE running = 0 AND sent = 0")
+    suspend fun waiting(): Int
+
+    /** The workouts any of which lies between [from] and [until], in milliseconds since 1970. */
+    @Query("SELECT * FROM workout WHERE (`end` > :from OR running = 1) AND start < :until ORDER BY start")
+    suspend fun between(from: Long, until: Long): List<Workout>
 
     /** The kinds used last, by their keys, the last first. */
     @Query("SELECT kind FROM workout GROUP BY kind ORDER BY MAX(start) DESC LIMIT :limit")

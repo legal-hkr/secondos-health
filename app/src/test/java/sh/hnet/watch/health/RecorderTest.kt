@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import sh.hnet.watch.health.data.Day
 import sh.hnet.watch.health.data.Minute
+import sh.hnet.watch.health.data.Part
 import sh.hnet.watch.health.data.Quarter
 import sh.hnet.watch.health.data.Recorder
 import sh.hnet.watch.health.data.Sent
@@ -265,5 +266,11 @@ class RecorderTest {
         assertEquals(emptyList<Quarter>(), Recorder.pending(quarters, quarters.map { Sent(it.quarter, it.steps, it.distance) }, 10))
         // A distance alone that differs is a difference too
         assertEquals(listOf(Quarter(900, 120, 96_000)), Recorder.pending(quarters.take(1), listOf(Sent(900, 120, 90_000)), 10))
+        // Taken whole by a phone that knew no workouts, by one that does it is to be had in its parts
+        val parts = mapOf(900L to listOf(Part(0, 300_000, 20, 16_000, 0), Part(300_000, 900_000, 100, 80_000, 0)))
+        assertEquals(quarters.take(1), Recorder.pending(quarters.take(1), listOf(Sent(900, 120, 96_000)), 10, parts))
+        assertEquals(emptyList<Quarter>(), Recorder.pending(quarters.take(1), listOf(Sent(900, 120, 96_000, parts = 2)), 10, parts))
+        // The workout was deleted meanwhile: what the phone has stays as it has it
+        assertEquals(emptyList<Quarter>(), Recorder.pending(quarters.take(1), listOf(Sent(900, 120, 96_000, parts = 2)), 10))
     }
 }

@@ -37,6 +37,7 @@ import sh.hnet.watch.health.notice.Stir
 import sh.hnet.watch.health.profile.ProfileNumber
 import sh.hnet.watch.health.profile.ProfileValues
 import sh.hnet.watch.health.profile.Sex
+import sh.hnet.watch.health.provider.HealthProvider
 import sh.hnet.watch.health.steps.StepReading
 
 /** Where a workout stands: counted down to, running, paused, or over – and still to be gone on with for a moment (design SPEC §4.6). */
@@ -229,7 +230,10 @@ class Workouts(private val app: HealthApplication, private val store: HealthAppl
         low.value = null
         val waiting = next
         next = null
+        val written = current.value?.id ?: 0
         if (waiting == null) current.value = null else course(waiting.first, waiting.second, null)
+        // Over for good: the phone's to get now
+        if (written != 0L) app.contentResolver.notifyChange(HealthProvider.WORKOUTS, null)
     }
 
     /** The countdown is given up: nothing is recorded. */
