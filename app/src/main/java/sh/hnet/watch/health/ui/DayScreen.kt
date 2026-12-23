@@ -1,42 +1,21 @@
 package sh.hnet.watch.health.ui
 
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
-import androidx.wear.compose.foundation.GestureInclusion
-import androidx.wear.compose.foundation.SwipeToDismissBoxDefaults
-import androidx.wear.compose.foundation.edgeSwipeToDismiss
-import androidx.wear.compose.foundation.pager.HorizontalPager
 import androidx.wear.compose.foundation.pager.PagerState
-import androidx.wear.compose.foundation.rememberSwipeToDismissBoxState
-import androidx.wear.compose.material3.AnimatedPage
-import androidx.wear.compose.material3.HorizontalPageIndicator
 import androidx.wear.compose.material3.MaterialTheme
-import androidx.wear.compose.material3.PagerScaffoldDefaults
 import androidx.wear.compose.material3.ScreenScaffold
-import androidx.wear.compose.material3.SwipeToDismissBox
 import java.time.Instant
-import kotlinx.coroutines.delay
 import sh.hnet.watch.health.HealthApplication
 import sh.hnet.watch.health.Measure
 import sh.hnet.watch.health.R
@@ -49,15 +28,7 @@ import sh.hnet.watch.health.data.Energy
  * picture could hardly be kept still: the lightest touch of the crown moved it a little). The picture's page has
  * nothing to scroll; the other two are lists as everywhere, and the crown belongs to the page shown.
  *
- * Wear's own pager, its pages animated as the library's scaffold of pages has them ([AnimatedPage]), with the dots
- * that tell the pages ([PageDots]).
- *
- * **A swipe to the right is "back"**: on the second and third page it turns back a page, wherever it begins; on the
- * picture it closes Zdrowie ([onFinish]), begun at the screen's left edge – what Wear's pagers do by default. Done
- * the library's way for pages turned sideways (`Modifier.edgeSwipeToDismiss`, its zone there only on the picture): the
- * dismissing box doesn't listen for the swipe itself – its touch slop is smaller than the pager's, so a slow drag
- * anywhere on the picture was its own and turned no page (seen on the emulator) –, the pager has every gesture and
- * hands the box those that begin at the edge and go right.
+ * How they are turned, and how Zdrowie is closed from the first of them ([onFinish]): [SidePages].
  *
  * [pages]: which page is shown, kept by the navigation – a new state, at the picture, whenever Zdrowie starts anew
  * (opened again, or everything deleted). [starts]: how often it has: the pages are new ones after each, their lists
@@ -76,58 +47,13 @@ fun DayScreen(
     onForgotten: () -> Unit,
     onFinish: () -> Unit,
 ) {
-    val dismissing = rememberSwipeToDismissBoxState()
-    SwipeToDismissBox(state = dismissing, onDismissed = onFinish, userSwipeEnabled = false) { isBackground ->
-        // Behind the screen while it's swiped away: nothing of Zdrowie
-        if (isBackground) return@SwipeToDismissBox
-        // The edge that closes Zdrowie is the picture's: on the other pages the zone has no width. The modifier itself
-        // stays where it is – taken off, it took a page's settling with it, which runs in the scope of the nested
-        // scrolling above the pager: the pages came to rest half-way (seen on the emulator)
-        val edge = if (pages.settledPage == PAGE_PICTURE) SwipeToDismissBoxDefaults.EdgeWidth else 0.dp
-        HorizontalPager(
-            state = pages,
-            modifier = Modifier.edgeSwipeToDismiss(dismissing, edge),
-            flingBehavior = pageFling(pages),
-            gestureInclusion = EVERY_GESTURE,
-            key = { starts * PAGES + it },
-        ) { page ->
-            AnimatedPage(pageIndex = page, pagerState = pages) {
-                when (page) {
-                    PAGE_PICTURE -> PicturePage(today)
-                    PAGE_MEASURES -> MeasuresPage(today, heart, go)
-                    else -> SettingsScreen(app, store, sending, go, onForgotten)
-                }
-            }
+    SidePages(pages, onFinish, key = { starts * PAGES + it }) { page ->
+        when (page) {
+            PAGE_PICTURE -> PicturePage(today)
+            PAGE_MEASURES -> MeasuresPage(today, heart, go)
+            else -> SettingsScreen(app, store, sending, go, onForgotten)
         }
-        PageDots(pages, Modifier.align(Alignment.BottomCenter))
     }
-}
-
-/**
- * The dots that tell the pages: there when the screen appears and while a page is turned, gone after a moment at
- * rest – they would lie over the picture's ring. As `HorizontalPagerScaffold` has them with its fading indicator,
- * but for a page's list being scrolled, which shows them there too.
- * That scaffold itself isn't used: in Wear Compose 1.7 it joins the app's scaffold after the shown page's own
- * `ScreenScaffold` whenever the two appear together – on the way back from a screen that a list page opened –, and
- * the time then stays over that page's list instead of scrolling away with it (review; seen on the emulator).
- */
-@Composable
-private fun PageDots(pages: PagerState, modifier: Modifier = Modifier) {
-    var shown by remember { mutableStateOf(true) }
-    // Between two pages. Not the pager's own "scroll in progress": that is also true while a page's list is scrolled
-    // (seen on the emulator), and the dots would lie over the list's last rows
-    val turning by remember(pages) { derivedStateOf { pages.currentPageOffsetFraction != 0f } }
-    LaunchedEffect(turning) {
-        if (!turning) delay(DOTS_REST_MS)
-        shown = turning
-    }
-    val alpha = animateFloatAsState(if (shown) 1f else 0f, PagerScaffoldDefaults.FadeOutAnimationSpec, label = "dots")
-    Box(modifier.graphicsLayer { this.alpha = alpha.value }) { HorizontalPageIndicator(pages) }
-}
-
-/** The pager takes every gesture, its first page's left edge too: the edge is told apart by `edgeSwipeToDismiss`, which needs the pager's own scrolling to do it. */
-private val EVERY_GESTURE = object : GestureInclusion {
-    override fun ignoreGestureStart(offset: Offset, layoutCoordinates: LayoutCoordinates): Boolean = false
 }
 
 /** The day's picture filling the screen (design SPEC §3.1): the app's face, so without the time. */
@@ -234,6 +160,3 @@ private fun MeasuresPage(today: Today, heart: HeartShown, go: (Route) -> Unit) {
 const val PAGES = 3
 private const val PAGE_PICTURE = 0
 private const val PAGE_MEASURES = 1
-
-/** How long the dots stay once a page rests: as long as Wear's scaffolds keep theirs. */
-private const val DOTS_REST_MS = 2000L
