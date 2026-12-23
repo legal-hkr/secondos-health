@@ -259,6 +259,17 @@ class Workouts(private val app: HealthApplication, private val store: HealthAppl
     fun watch() = watchers.update { it + 1 }
     fun unwatch() = watchers.update { (it - 1).coerceAtLeast(0) }
 
+    /**
+     * Whether the watch sleeps with the workout on its always-on screen: while it runs the watch is then kept awake,
+     * for the time there to go on by the second (owner, 23 Dec 2026).
+     */
+    fun dimmed(on: Boolean) {
+        if (dimmed == on) return
+        dimmed = on
+        if (underWay) events.trySend(Event.Tick)
+    }
+    @Volatile private var dimmed = false
+
     /** The step counter's readings: also those from before the start, which say where it stood. */
     fun steps(readings: List<StepReading>) {
         if (underWay) events.trySend(Event.Steps(readings))
@@ -706,7 +717,7 @@ class Workouts(private val app: HealthApplication, private val store: HealthAppl
             sensors.lookOut(halt == Halt.STILL && !positions)
             // Positions reach only a watch that is awake
             val positioned = positions && (halt == null || halt == Halt.STILL)
-            if (positioned || offAt != null || (cue != null && cueAt - now <= NEAR_MS)) {
+            if (positioned || (dimmed && halt == null) || offAt != null || (cue != null && cueAt - now <= NEAR_MS)) {
                 awake()
             } else if (!heldSteps.waiting && !heldReadings.waiting && lock.isHeld) {
                 lock.release()
@@ -950,7 +961,7 @@ class Workouts(private val app: HealthApplication, private val store: HealthAppl
 
     fun dump(writer: PrintWriter, numbers: Boolean) {
         val session = current.value
-        writer.println("Workout: ${session?.phase?.name?.lowercase() ?: "none"}${if (session != null) ", ${session.kind.key}, positions ${session.figures.gps.name.lowercase()}, heart rate ${session.figures.heartSignal.name.lowercase()}" else ""}${session?.halt?.let { ", paused: ${it.name.lowercase()}" } ?: ""}${asked.value?.let { ", asked: ${it.why.name.lowercase()}" } ?: ""}")
+        writer.println("Workout: ${session?.phase?.name?.lowercase() ?: "none"}${if (session != null) ", ${session.kind.key}, positions ${session.figures.gps.name.lowercase()}, heart rate ${session.figures.heartSignal.name.lowercase()}" else ""}${session?.halt?.let { ", paused: ${it.name.lowercase()}" } ?: ""}${asked.value?.let { ", asked: ${it.why.name.lowercase()}" } ?: ""}${if (dimmed) ", on the always-on screen" else ""}")
         if (numbers && session != null) writer.println("Workout: ${session.time(SystemClock.elapsedRealtime()) / SECOND_MS} s, ${session.figures}")
     }
 

@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -41,6 +42,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.wear.compose.foundation.CurvedTextStyle
@@ -62,6 +64,7 @@ import androidx.wear.compose.material3.TimeText
 import androidx.wear.compose.material3.VerticalPagerScaffold
 import androidx.wear.compose.material3.timeTextCurvedText
 import androidx.wear.compose.material3.touchTargetAwareSize
+import java.time.LocalTime
 import java.util.Locale
 import kotlinx.coroutines.delay
 import sh.hnet.watch.health.R
@@ -133,7 +136,7 @@ private const val FIRST = 1
  * The workout under way (design SPEC §4.2, boards HK08, HK09): pages turned with the crown – above the first one the
  * controls, then the kind's values – a strength training's sets –, the heart rate with its zone, and what else the
  * kind measures. [greatest]: the greatest heart rate the zones are parts of; null while the profile has no year of
- * birth.
+ * birth. On the always-on screen the page that was open stays, in its plain look ([Dimmed]).
  */
 @Composable
 fun WorkoutScreen(session: Session, greatest: Int?, workouts: Workouts) {
@@ -142,6 +145,16 @@ fun WorkoutScreen(session: Session, greatest: Int?, workouts: Workouts) {
     val pager = rememberPagerState(initialPage = FIRST, pageCount = { pages.size })
     val time = rememberTime(session)
     val zone = greatest?.let { HeartZones.of(session.figures.heart, it) }
+    val dimmed = rememberDimmed()
+    LifecycleStartEffect(workouts, dimmed) {
+        workouts.dimmed(dimmed)
+        onStopOrDispose { workouts.dimmed(false) }
+    }
+    if (dimmed) {
+        // The controls are nothing to look at: the first page in their place
+        Dimmed(session, time, pages[pager.currentPage].takeIf { it != Page.CONTROLS } ?: pages[FIRST], zone)
+        return
+    }
     // Read as state in the time text: the scaffold that draws it doesn't follow a value the lambda was made with
     val halt by rememberUpdatedState(session.halt)
     VerticalPagerScaffold(pagerState = pager) {
@@ -164,6 +177,50 @@ fun WorkoutScreen(session: Session, greatest: Int?, workouts: Workouts) {
                                 Picture { HeartNow(session.figures, zone) }
                             }
                             Page.MORE -> Picture { for (figure in kind.more) Value(shown(figure, session, time), MaterialTheme.typography.numeralExtraSmall) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The workout on the always-on screen (design SPEC §4.5, board HR21): [page] as it was, in thin figures, white and
+ * grey on black – no icons, no colors, nothing to press. Why it stands is said in the clock's place.
+ */
+@Composable
+private fun Dimmed(session: Session, time: Long, page: Page, zone: Int?) {
+    val context = LocalContext.current
+    val locale = LocalConfiguration.current.locales[0]
+    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+    val clock = remember(time / SECOND_MS) { Format.time(context, LocalTime.now()) }
+    ScreenScaffold(timeText = {}) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            Text(
+                session.halt?.let { stringResource(it.label) } ?: clock,
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = DIMMED_CLOCK),
+                style = MaterialTheme.typography.bodyMedium,
+                color = quiet,
+                maxLines = 1,
+            )
+            when (page) {
+                Page.SETS -> session.sets?.let { DimmedSets(it, time) }
+                Page.HEART -> Picture {
+                    Text(heart(session.figures.heart, locale), style = MaterialTheme.typography.numeralMedium.thin(), color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+                    if (zone != null) Text(if (zone > 0) stringResource(R.string.label_zone, zone) else "", style = MaterialTheme.typography.bodyMedium, color = quiet, maxLines = 1)
+                }
+                else -> {
+                    val figures = if (page == Page.MORE) session.kind.more else session.kind.first
+                    Picture(top = if (page == Page.MORE) PAGE_TOP + DIMMED_CLOCK else VALUES_TOP) {
+                        figures.forEachIndexed { place, figure ->
+                            val large = place == 0 && page == Page.VALUES
+                            Value(
+                                shown(figure, session, time),
+                                (if (large) MaterialTheme.typography.numeralMedium else MaterialTheme.typography.numeralExtraSmall).thin(),
+                                color = if (place == 0) MaterialTheme.colorScheme.onSurface else quiet,
+                                plain = true,
+                            )
                         }
                     }
                 }
@@ -262,15 +319,16 @@ fun paceUnit(locale: Locale): String = stringResource(if (Format.miles(locale)) 
 
 private fun heart(bpm: Int, locale: Locale): String = if (bpm > 0) Format.number(bpm, locale) else NOTHING
 
-/** One value: the icon in its color, the number in [style], the unit small (design SPEC §4.2). One thing to a screen reader: "Dystans, 2,21 km" (§8). */
+/** One value: the icon in its color – none where it is [plain] –, the number in [style], the unit small (design SPEC §4.2). One thing to a screen reader: "Dystans, 2,21 km" (§8). */
 @Composable
-private fun Value(shown: Shown, style: TextStyle) {
+private fun Value(shown: Shown, style: TextStyle, color: Color = Color.Unspecified, plain: Boolean = false) {
     val said = stringResource(R.string.value_join, stringResource(shown.label), listOfNotNull(shown.value, shown.unit).joinToString(" "))
     Row(Modifier.clearAndSetSemantics { contentDescription = said }, horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(painterResource(shown.icon), contentDescription = null, modifier = Modifier.size(VALUE_ICON), tint = colorResource(shown.color))
+        if (!plain) Icon(painterResource(shown.icon), contentDescription = null, modifier = Modifier.size(VALUE_ICON), tint = colorResource(shown.color))
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(shown.value, modifier = Modifier.alignByBaseline(), style = style, color = if (shown.quiet) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified, maxLines = 1)
-            if (shown.unit != null) Text(shown.unit, modifier = Modifier.alignByBaseline(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            Text(shown.value, modifier = Modifier.alignByBaseline(), style = style, color = if (shown.quiet) MaterialTheme.colorScheme.onSurfaceVariant else color, maxLines = 1)
+            val unit = MaterialTheme.typography.labelSmall
+            if (shown.unit != null) Text(shown.unit, modifier = Modifier.alignByBaseline(), style = if (plain) unit.regular() else unit, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
     }
 }
@@ -383,6 +441,8 @@ private val PAGE_BOTTOM = 26.dp
 private val VALUES_TOP = 42.dp
 private val SIGNALS_TOP = 27.dp
 
+/** Where the clock stands on the always-on screen: straight, about an eighth of the screen down. */
+private val DIMMED_CLOCK = 18.dp
 private val SIGNAL = 12.dp
 private val VALUE_ICON = 14.dp
 

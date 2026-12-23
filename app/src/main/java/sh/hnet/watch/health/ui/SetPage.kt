@@ -78,7 +78,7 @@ fun BoxScope.SetPage(sets: SetsNow, time: Long, onSetDone: () -> Unit, onFinish:
         Tone.WAITING -> colorResource(R.color.workout_wait)
         Tone.LATE -> MaterialTheme.colorScheme.error
     }
-    Words(face, color)
+    Words(face, MaterialTheme.colorScheme.onSurface, color, dimmed = false)
     val done = sets.allDone
     EdgeButton(
         onClick = if (done) onFinish else onSetDone,
@@ -88,23 +88,30 @@ fun BoxScope.SetPage(sets: SetsNow, time: Long, onSetDone: () -> Unit, onFinish:
     ) { FittedText(stringResource(if (done) R.string.button_finish else R.string.button_set_done)) }
 }
 
+/** The same on the always-on screen: everything in its place, without colors and without the button. */
 @Composable
-private fun Words(face: SetFace, timer: Color) {
+fun DimmedSets(sets: SetsNow, time: Long) = Words(face(sets, time), MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.onSurface, dimmed = true)
+
+@Composable
+private fun Words(face: SetFace, title: Color, timer: Color, dimmed: Boolean) {
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     Box(Modifier.fillMaxSize().padding(top = TOP, bottom = BOTTOM, start = SIDE, end = SIDE)) {
         Fitted(Modifier.fillMaxSize()) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(face.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+                val name = MaterialTheme.typography.titleMedium
+                Text(face.title, style = if (dimmed) name.regular() else name, color = title, maxLines = 1)
                 // Its place stays where there is nothing to say: the timer never moves
                 Text(face.line, style = MaterialTheme.typography.bodyMedium, color = quiet, maxLines = 1)
+                val figures = MaterialTheme.typography.numeralMedium
                 Text(
                     face.timer,
                     modifier = if (face.said != null) Modifier.semantics { contentDescription = face.said } else Modifier,
-                    style = MaterialTheme.typography.numeralMedium,
+                    style = if (dimmed) figures.thin() else figures,
                     color = timer,
                     maxLines = 1,
                 )
-                Text(face.under, style = MaterialTheme.typography.bodySmall, color = quiet, maxLines = 1)
+                val under = MaterialTheme.typography.bodySmall
+                Text(face.under, style = if (dimmed) under.regular() else under, color = quiet, maxLines = 1)
             }
         }
     }
