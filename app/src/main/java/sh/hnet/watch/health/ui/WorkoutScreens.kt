@@ -78,7 +78,8 @@ import sh.hnet.watch.health.workout.Workouts
 
 /**
  * "Trening" (design SPEC §4.1, boards HK07, HR17): the kinds of workouts, those used last ([recent], by their keys)
- * first – a tap begins one with its countdown –, then Trening's settings.
+ * first – a tap begins one with its countdown, the strength training has a page of its own before it –, then Trening's
+ * settings.
  */
 @Composable
 fun KindsScreen(recent: List<String>, onKind: (WorkoutKind) -> Unit, onSettings: () -> Unit, onHistory: () -> Unit) {
@@ -117,9 +118,10 @@ fun CountdownScreen(session: Session, onCancel: () -> Unit) {
 }
 
 /** The pages of a workout, one above the other. */
-private enum class Page { CONTROLS, VALUES, HEART, MORE }
+private enum class Page { CONTROLS, SETS, VALUES, HEART, MORE }
 
 private fun pages(session: Session): List<Page> = when {
+    session.sets != null -> listOf(Page.CONTROLS, Page.SETS, Page.HEART, Page.VALUES)
     session.kind.more.isEmpty() -> listOf(Page.CONTROLS, Page.VALUES, Page.HEART)
     else -> listOf(Page.CONTROLS, Page.VALUES, Page.HEART, Page.MORE)
 }
@@ -129,7 +131,7 @@ private const val FIRST = 1
 
 /**
  * The workout under way (design SPEC §4.2, boards HK08, HK09): pages turned with the crown – above the first one the
- * controls, then the kind's values, the heart rate with its zone, and what else the
+ * controls, then the kind's values – a strength training's sets –, the heart rate with its zone, and what else the
  * kind measures. [greatest]: the greatest heart rate the zones are parts of; null while the profile has no year of
  * birth.
  */
@@ -149,6 +151,10 @@ fun WorkoutScreen(session: Session, greatest: Int?, workouts: Workouts) {
                     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                         when (pages[index]) {
                             Page.CONTROLS -> Picture { Controls(session, time, workouts) }
+                            Page.SETS -> {
+                                Signals(session.figures, Modifier.align(Alignment.TopCenter))
+                                session.sets?.let { SetPage(it, time, onSetDone = workouts::setDone, onFinish = workouts::end) }
+                            }
                             Page.VALUES -> {
                                 Signals(session.figures, Modifier.align(Alignment.TopCenter))
                                 Picture(top = VALUES_TOP) { kind.first.forEachIndexed { place, figure -> Value(shown(figure, session, time), if (place == 0) MaterialTheme.typography.numeralMedium else MaterialTheme.typography.numeralExtraSmall) } }

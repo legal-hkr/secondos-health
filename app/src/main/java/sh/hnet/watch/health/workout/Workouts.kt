@@ -2,6 +2,7 @@ package sh.hnet.watch.health.workout
 
 import android.app.AlarmManager
 import android.os.BatteryManager
+import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
@@ -10,6 +11,7 @@ import java.time.Year
 import java.time.ZoneId
 import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -29,6 +31,7 @@ import sh.hnet.watch.health.data.Workout
 import sh.hnet.watch.health.data.WorkoutHeart
 import sh.hnet.watch.health.data.WorkoutPause
 import sh.hnet.watch.health.data.WorkoutPosition
+import sh.hnet.watch.health.data.WorkoutSet
 import sh.hnet.watch.health.heart.HeartMeasure
 import sh.hnet.watch.health.notice.Stir
 import sh.hnet.watch.health.profile.ProfileNumber
@@ -42,8 +45,8 @@ enum class Phase { COUNTDOWN, RUNNING, PAUSED, ENDED }
 /**
  * The workout under way, for the screens. [count]: the countdown's number; [id]: its row in the database, 0 before it
  * began; [start]: when it began, ms since 1970. It has lasted [activeMs], and goes on since [since] (elapsedRealtime;
- * null: it stands – for [halt]). [savedAt]: when an ended one is written down for good
- * (elapsedRealtime).
+ * null: it stands – for [halt]). [sets]: where a strength training's sets are; null for the other kinds. [savedAt]:
+ * when an ended one is written down for good (elapsedRealtime).
  */
 data class Session(
     val kind: WorkoutKind,
@@ -54,6 +57,7 @@ data class Session(
     val activeMs: Long = 0,
     val since: Long? = null,
     val halt: Halt? = null,
+    val sets: SetsNow? = null,
     val savedAt: Long = 0,
     val figures: Figures = Figures(),
 ) {
@@ -142,6 +146,12 @@ class Workouts(private val app: HealthApplication, private val store: HealthAppl
         data object Save : Event
         data object Cancel : Event
 
+        /** The set on top is done. */
+        data object SetDone : Event
+
+        /** A moment of the sets has come ([Cue]), or is so near that the watch stays awake until it does. */
+        data object Due : Event
+
         /** The watch was put on, or taken off, at [at]; [OffWrist]: and is off for long enough to mean it. */
         class Wrist(val worn: Boolean, val at: Long) : Event
         class OffWrist(val at: Long) : Event
@@ -180,7 +190,7 @@ class Workouts(private val app: HealthApplication, private val store: HealthAppl
             if (abs(clock - row.clock) <= SAME_CLOCK_MS && away in 0..AWAY_MS) {
                 val paused = dao.pauses(row.id).any { it.until == 0L }
                 moved = listOf(Moved(row.end - row.clock, if (paused) row.end - row.clock else null, WorkoutKind.of(row.kind).motion))
-                course(WorkoutKind.of(row.kind), row)
+                course(WorkoutKind.of(row.kind), Plan.of(row.plan), row)
             } else {
                 // Its notification outlived the app (review)
                 notice.cancel()
@@ -196,13 +206,13 @@ class Workouts(private val app: HealthApplication, private val store: HealthAppl
         }
     }
 
-    /** Begins a workout of [kind] with its countdown; nothing while there is one. One that is over is written down for good first. */
+    /** Begins a workout of [kind] – a strength training as [plan] has it – with its countdown; nothing while there is one. One that is over is written down for good first. */
     @Synchronized
-    fun begin(kind: WorkoutKind) {
+    fun begin(kind: WorkoutKind, plan: Plan = Plan.Free) {
         when (current.value?.phase) {
-            null -> course(kind, null)
+            null -> course(kind, plan, null)
             Phase.ENDED -> {
-                next = kind
+                next = kind to plan
                 save()
             }
             else -> Unit
@@ -210,7 +220,7 @@ class Workouts(private val app: HealthApplication, private val store: HealthAppl
     }
 
     /** What to begin once the workout that is over has been written down. */
-    private var next: WorkoutKind? = null
+    private var next: Pair<WorkoutKind, Plan>? = null
 
     @Synchronized
     private fun over() {
@@ -219,7 +229,7 @@ class Workouts(private val app: HealthApplication, private val store: HealthAppl
         low.value = null
         val waiting = next
         next = null
-        if (waiting == null) current.value = null else course(waiting, null)
+        if (waiting == null) current.value = null else course(waiting.first, waiting.second, null)
     }
 
     /** The countdown is given up: nothing is recorded. */
@@ -231,6 +241,9 @@ class Workouts(private val app: HealthApplication, private val store: HealthAppl
     fun end() = ask(Event.End)
     fun undo() = ask(Event.Undo)
     fun save() = ask(Event.Save)
+
+    /** The set on top is done. */
+    fun setDone() = ask(Event.SetDone)
 
     /** The [question] is answered: the workout goes on, also after a pause. */
     fun goOn() = ask(Event.Answer(goOn = true))
@@ -266,14 +279,14 @@ class Workouts(private val app: HealthApplication, private val store: HealthAppl
     /** What moved whoever made a step at [elapsed] (elapsedRealtime): null outside of workouts, and in their pauses. */
     fun motionAt(elapsed: Long): Motion? = moved.firstOrNull { elapsed >= it.from && (it.until == null || elapsed < it.until) }?.motion
 
-    private fun course(kind: WorkoutKind, row: Workout?) {
+    private fun course(kind: WorkoutKind, plan: Plan, row: Workout?) {
         // Whatever was asked of the one before it is over with it
         var left = events.tryReceive()
         while (left.isSuccess) left = events.tryReceive()
         current.value = Session(kind, if (row == null) Phase.COUNTDOWN else Phase.RUNNING, count = COUNTDOWN, id = row?.id ?: 0, start = row?.start ?: 0, activeMs = row?.active ?: 0)
         app.scope.launch {
             try {
-                Course(kind, row).run()
+                Course(kind, plan, row).run()
             } finally {
                 over()
             }
@@ -309,7 +322,7 @@ class Workouts(private val app: HealthApplication, private val store: HealthAppl
     }
 
     /** One workout's course: its meter, its sensors, what is to be written yet. Lives in one job. */
-    private inner class Course(private val kind: WorkoutKind, private val row: Workout?) {
+    private inner class Course(private val kind: WorkoutKind, private val plan: Plan, private val row: Workout?) {
         private val dao = store.database.workouts()
         private val sensors = WorkoutSensors(app, kind, onMoved = { wake(Event.Moved) }) { events.trySend(it) }
         private val clock = row?.clock ?: (System.currentTimeMillis() - SystemClock.elapsedRealtime())
@@ -328,6 +341,7 @@ class Workouts(private val app: HealthApplication, private val store: HealthAppl
         // for as long as nobody looks (review)
         private val alarms = app.getSystemService(AlarmManager::class.java)
         private val alarm = AlarmManager.OnAlarmListener { wake(Event.Alarm) }
+        private val near = AlarmManager.OnAlarmListener { wake(Event.Due) }
 
         /** Told while the watch may be asleep: it is awake until this has been looked at, and what it asks for has come. */
         private fun wake(event: Event) {
@@ -353,6 +367,14 @@ class Workouts(private val app: HealthApplication, private val store: HealthAppl
         private var levelAt = 0L
         private var blind = false
 
+        // A strength training's sets, how many of them are written, and the next moment that is told: when (elapsedRealtime), and by what
+        private var sets: Sets? = null
+        private var setsWritten = 0
+        private var cue: Cue? = null
+        private var cueAt = 0L
+        private var cueTold: Cue? = null
+        private var counting: Job? = null
+
         private val beats = ArrayList<Beat>()
         private val route = ArrayList<Fix>()
 
@@ -365,6 +387,7 @@ class Workouts(private val app: HealthApplication, private val store: HealthAppl
             try {
                 meter = WorkoutMeter(kind, body, clock, row?.let { carried(it) } ?: Carried())
                 still = StillTraining(kind, resting())
+                if (kind == WorkoutKind.STRENGTH) sets = Sets(plan, row?.let { dao.sets(it.id) }.orEmpty().map { Done(it.number, it.start, it.until) }).also { setsWritten = it.done.size }
                 val level = battery()
                 beganEmpty = row == null && level <= LAST_PERCENT
                 sensors.start()
@@ -400,7 +423,7 @@ class Workouts(private val app: HealthApplication, private val store: HealthAppl
                     when (event) {
                         is Event.Count -> if (event.left > 0) {
                             Stir.once(app)
-                            current.value = Session(kind, Phase.COUNTDOWN, count = event.left, figures = meter.figures(now))
+                            current.value = Session(kind, Phase.COUNTDOWN, count = event.left, figures = meter.figures(now), sets = sets?.now)
                         } else {
                             Stir.long(app)
                             begin(now)
@@ -408,6 +431,16 @@ class Workouts(private val app: HealthApplication, private val store: HealthAppl
                         Event.Cancel -> if (id == 0L) return@coroutineScope
                         Event.Pause -> if (runs && meter.halt != Halt.BY_HAND) halt(now, Halt.BY_HAND, now)
                         Event.Resume -> if (runs && meter.paused) go(now, now)
+                        Event.SetDone -> if (runs) {
+                            val sets = sets
+                            if (sets != null && sets.end(meter.activeMs(now))) {
+                                if (sets.now.allDone) Stir.once(app)
+                                still.touched(now)
+                                changed(now)
+                            }
+                        }
+                        // Looked at below, whatever time it is by now
+                        Event.Due -> cueAt = 0
                         is Event.Wrist -> if (!event.worn) {
                             offAt = event.at
                             jobs += launch {
@@ -483,13 +516,16 @@ class Workouts(private val app: HealthApplication, private val store: HealthAppl
                             endBy(over)
                             return@coroutineScope
                         }
+                        count(now)
                         steer(now)
                     }
                 }
             } finally {
                 saving?.cancel()
                 jobs.forEach { it.cancel() }
+                counting?.cancel()
                 alarms.cancel(alarm)
+                alarms.cancel(near)
                 app.wrist.changed = { _, _ -> }
                 sensors.stop()
                 // Never begun, or broken off: no stretch of it stays open, or every step from now on would be its own (review)
@@ -543,7 +579,7 @@ class Workouts(private val app: HealthApplication, private val store: HealthAppl
             moves()
             writtenUntil = meter.minuteAt(now)
             wroteIn = meter.minuteAt(now)
-            id = dao.begin(Workout(kind = kind.key, start = clock + now, end = clock + now, running = true, clock = clock))
+            id = dao.begin(Workout(kind = kind.key, start = clock + now, end = clock + now, running = true, clock = clock, plan = if (sets != null) plan.written else ""))
             wakeLater()
             changed(now)
             if (blind) warn(battery())
@@ -670,10 +706,45 @@ class Workouts(private val app: HealthApplication, private val store: HealthAppl
             sensors.lookOut(halt == Halt.STILL && !positions)
             // Positions reach only a watch that is awake
             val positioned = positions && (halt == null || halt == Halt.STILL)
-            if (positioned || offAt != null) {
+            if (positioned || offAt != null || (cue != null && cueAt - now <= NEAR_MS)) {
                 awake()
             } else if (!heldSteps.waiting && !heldReadings.waiting && lock.isHeld) {
                 lock.release()
+            }
+        }
+
+        /**
+         * Sees to it that the next moment of the sets is told to the second, also by a watch asleep: an alarm wakes it
+         * a little before, and from then on it stays awake. (An alarm alone may come up to seconds late, and none can
+         * be set for sooner than five.) Whatever is seen to first when the moment has come – a step, a tap –, it is
+         * told then, and once.
+         */
+        private fun CoroutineScope.count(now: Long) {
+            val sets = sets ?: return
+            val time = meter.activeMs(now)
+            cue?.takeIf { it != cueTold && time >= it.at }?.let {
+                if (it.long) Stir.long(app) else Stir.once(app)
+                cueTold = it
+                tell(now)
+            }
+            val next = if (meter.paused) null else sets.next(time)?.takeIf { it != cueTold }
+            val at = if (next == null) 0 else now + next.at - time
+            if (next == cue && at == cueAt) return
+            counting?.cancel()
+            alarms.cancel(near)
+            cue = next
+            cueAt = at
+            if (next == null) return
+            if (at - now <= NEAR_MS) {
+                awake()
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarms.canScheduleExactAlarms()) {
+                alarms.setWindow(AlarmManager.ELAPSED_REALTIME_WAKEUP, at - NEAR_MS / 2, NEAR_MS / 2, "$TAG:sets", near, null)
+            } else {
+                alarms.setExact(AlarmManager.ELAPSED_REALTIME_WAKEUP, at - NEAR_MS / 2, "$TAG:sets", near, null)
+            }
+            counting = launch {
+                delay(at - SystemClock.elapsedRealtime())
+                events.trySend(Event.Due)
             }
         }
 
@@ -759,6 +830,7 @@ class Workouts(private val app: HealthApplication, private val store: HealthAppl
                 activeMs = meter.activeMs(now),
                 since = if (phase == Phase.RUNNING) now else null,
                 halt = meter.halt.takeIf { phase == Phase.PAUSED },
+                sets = sets?.now,
                 savedAt = savedAt,
                 // With Location turned off there is nothing to search for
                 figures = meter.figures(now).let { if (it.gps == Signal.SEARCHING && !sensors.locationOn) it.copy(gps = Signal.LOST) else it },
@@ -797,14 +869,18 @@ class Workouts(private val app: HealthApplication, private val store: HealthAppl
                 fastest = figures.fastest,
                 averageHeart = figures.averageHeart,
                 highestHeart = figures.highestHeart,
+                plan = if (sets != null) plan.written else "",
                 measured = figures.wayMs,
             )
             val pauses = meter.pauses.map { WorkoutPause(id, clock + it.from, (it.until ?: ended)?.let { at -> clock + at } ?: 0, it.halt.key) }
             val heart = beats.map { WorkoutHeart(id, clock + it.at, it.bpm) }
             val positions = route.map { WorkoutPosition(id, clock + it.at, it.latitude, it.longitude, it.altitude, it.accuracy) }
+            val made = sets?.done.orEmpty()
+            val done = made.drop(setsWritten).map { WorkoutSet(id, it.number, it.from, it.until) }
             val waits = meter.waiting(now, until ?: writtenUntil ?: 0)
             try {
-                if (cut) dao.cut(workout, pauses, heart, positions, emptyList(), waits) else dao.write(workout, pauses, heart, positions, emptyList(), waits)
+                if (cut) dao.cut(workout, pauses, heart, positions, done, waits) else dao.write(workout, pauses, heart, positions, done, waits)
+                setsWritten = made.size
                 beats.clear()
                 route.clear()
             } catch (e: CancellationException) {
@@ -915,6 +991,9 @@ class Workouts(private val app: HealthApplication, private val store: HealthAppl
         /** How long into a pause GPS stays on (owner's D165), and how long it looks once something has moved in one. */
         private const val GPS_IN_PAUSE_MS = 2 * 60_000L
         private const val LOOK_MS = 60_000L
+
+        /** So near to a moment that is told to the second the watch no longer sleeps. */
+        private const val NEAR_MS = 10_000L
 
         /** The battery's levels, in percent, at which GPS goes off and at which the workout ends (design SPEC §4.3). */
         const val LOW_PERCENT = 10

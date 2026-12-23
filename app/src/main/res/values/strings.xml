@@ -147,6 +147,8 @@
     <string name="duration_h_min">%1$d h %2$d min</string>
     <string name="unit_minutes" translatable="false">%d min</string>
     <string name="duration_s" translatable="false">%d s</string>
+    <string name="duration_min_s" translatable="false">%1$d min %2$02d s</string>
+    <string name="unit_minutes_short" translatable="false">min</string>
     <string name="title_delete_workout">Delete the workout?</string>
     <string name="msg_delete_workout">%s. This can’t be undone.</string>
     <string name="button_delete">Delete</string>
@@ -167,7 +169,7 @@
     <string name="unit_min_per_mi" translatable="false">min/mi</string>
     <string name="notif_workout_title" translatable="false">%1$s – %2$s</string>
 
-    <!-- Trening: its states and its settings (design revisions 5 and 6) -->
+    <!-- Trening: its states, its settings and the strength training (design revisions 5 and 6) -->
     <string name="title_continue_workout">Continue the workout?</string>
     <string name="title_resume_workout">Resume the workout?</string>
     <string name="label_calm_hr_for">Calm heart rate for %d\u00A0min</string>
@@ -182,4 +184,46 @@
     <string name="msg_gps_off_no_steps">GPS off. Distance and speed are no longer measured.</string>
     <string name="label_auto_pause">Auto-pause</string>
     <string name="summary_auto_pause_kinds">Walk, run, hike, bike</string>
+    <string name="button_quick_start">Quick start</string>
+    <string name="title_goal_time">Goal: time</string>
+    <string name="title_goal_sets">Goal: sets</string>
+    <string name="option_custom">Custom</string>
+    <string name="button_start">Start</string>
+    <string name="label_exercises">Exercises</string>
+    <string name="label_sets_per_exercise">Sets per exercise</string>
+    <string name="label_wait_between_exercises">Rest between exercises</string>
+    <string name="label_wait_between_sets">Rest between sets</string>
+    <string name="title_wait">Rest</string>
+    <string name="unit_between_sets">between sets</string>
+    <string name="unit_between_exercises">between exercises</string>
+    <string name="value_sets_goal">%1$s, %2$s</string>
+    <string name="value_waits">rests: %1$s, %2$s</string>
+    <string name="label_exercise_of">Exercise %1$d of %2$d</string>
+    <string name="label_set_of">Set %1$d of %2$d</string>
+    <string name="label_set">Set %d</string>
+    <string name="label_exercise">Exercise %d</string>
+    <string name="label_total">Total: %s</string>
+    <string name="label_total_plain">Total</string>
+    <string name="button_set_done">End set</string>
+    <string name="label_all_done">All done</string>
+    <string name="value_exercises_sets">Exercises: %1$d, sets: %2$d</string>
+    <string name="value_sets">Sets: %d</string>
+    <string name="label_no_goal">No goal</string>
+    <string name="value_goal_reached">Goal: %s, reached</string>
+    <string name="value_goal_over">Goal: %1$s, over by %2$s</string>
+    <string name="value_sets_and_waits">Sets:\u00A0%1$s, rests:\u00A0%2$s</string>
+    <string name="cd_countdown_to_set">Next set in %s</string>
+    <string name="cd_over_goal">Over the goal by %s</string>
+    <plurals name="count_exercises">
+        <item quantity="one">%d exercise</item>
+        <item quantity="other">%d exercises</item>
+    </plurals>
+    <plurals name="count_sets_each">
+        <item quantity="one">%d set each</item>
+        <item quantity="other">%d sets each</item>
+    </plurals>
+    <plurals name="count_sets">
+        <item quantity="one">%d set</item>
+        <item quantity="other">%d sets</item>
+    </plurals>
 </resources>

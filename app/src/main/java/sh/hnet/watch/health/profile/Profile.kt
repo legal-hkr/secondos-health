@@ -18,6 +18,7 @@ import sh.hnet.watch.health.calibration.StrideMeasure
 import sh.hnet.watch.health.data.Energy
 import sh.hnet.watch.health.data.Recorder
 import sh.hnet.watch.health.heart.HeartRule
+import sh.hnet.watch.health.workout.StrengthChoice
 import java.io.IOException
 import java.time.Year
 
@@ -121,6 +122,8 @@ data class ProfileValues(
     val heartInterval: Int,
     /** Whether a workout pauses by itself while nothing moves. */
     val autoPause: Boolean,
+    /** What a strength training was last set to be. */
+    val strength: StrengthChoice,
     /**
      * The step length measured with GPS, in millimetres – the median of the last few measurements –, and the day of
      * the last of them (days since 1970, the watch's zone); 0 before any.
@@ -218,6 +221,7 @@ class Profile(private val context: Context) {
             quietNights = prefs[QUIET_NIGHTS] ?: true,
             heartInterval = prefs[HEART_INTERVAL]?.takeIf { it in HeartRule.INTERVALS } ?: HeartRule.DEFAULT_INTERVAL,
             autoPause = prefs[AUTO_PAUSE] ?: true,
+            strength = StrengthChoice.of(prefs[STRENGTH]),
             measuredStrideMm = prefs[MEASURED_STRIDE] ?: 0,
             measuredStrideDay = prefs[MEASURED_STRIDE_DAY] ?: 0,
             measurements = measurements(prefs[MEASURED_STRIDES]).size,
@@ -313,6 +317,11 @@ class Profile(private val context: Context) {
         context.profileStore.edit { it[AUTO_PAUSE] = on }
     }
 
+    /** What a strength training is set to be: offered the next time. */
+    suspend fun setStrength(choice: StrengthChoice) {
+        context.profileStore.edit { it[STRENGTH] = choice.written() }
+    }
+
     /** The move reminder and its hour's congratulation, on or off. */
     suspend fun setMoveReminder(on: Boolean) {
         context.profileStore.edit { it[MOVE_REMINDER] = on }
@@ -342,6 +351,7 @@ class Profile(private val context: Context) {
         val QUIET_NIGHTS = booleanPreferencesKey(QUIET_NIGHTS_KEY)
         val HEART_INTERVAL = intPreferencesKey(HEART_INTERVAL_KEY)
         val AUTO_PAUSE = booleanPreferencesKey(AUTO_PAUSE_KEY)
+        val STRENGTH = stringPreferencesKey("strength_choice")
         val REMINDED_HOUR = longPreferencesKey("reminded_hour")
         val MEASURED_STRIDE = intPreferencesKey("measured_stride_mm")
         val MEASURED_STRIDE_DAY = longPreferencesKey("measured_stride_day")

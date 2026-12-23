@@ -163,7 +163,7 @@
     <string name="notif_workout_distance">Dystans: %s</string>
     <string name="notif_workout_heart_distance">%1$s, dystans: %2$s</string>
 
-    <!-- Trening: its states and its settings (design revisions 5 and 6) -->
+    <!-- Trening: its states, its settings and the strength training (design revisions 5 and 6) -->
     <string name="title_continue_workout">Kontynuować trening?</string>
     <string name="title_resume_workout">Wznowić trening?</string>
     <string name="label_calm_hr_for">Spokojne tętno od %d\u00A0min</string>
@@ -178,4 +178,52 @@
     <string name="msg_gps_off_no_steps">GPS wyłączony. Dystans i prędkość nie są już liczone.</string>
     <string name="label_auto_pause">Automatyczna pauza</string>
     <string name="summary_auto_pause_kinds">Marsz, bieg, wędrówka, rower</string>
+    <string name="button_quick_start">Szybki start</string>
+    <string name="title_goal_time">Cel: czas</string>
+    <string name="title_goal_sets">Cel: serie</string>
+    <string name="option_custom">Własne</string>
+    <string name="button_start">Start</string>
+    <string name="label_exercises">Ćwiczenia</string>
+    <string name="label_sets_per_exercise">Serie w ćwiczeniu</string>
+    <string name="label_wait_between_exercises">Przerwa między ćwiczeniami</string>
+    <string name="label_wait_between_sets">Przerwa między seriami</string>
+    <string name="title_wait">Przerwa</string>
+    <string name="unit_between_sets">między seriami</string>
+    <string name="unit_between_exercises">między ćwiczeniami</string>
+    <string name="value_sets_goal">%1$s %2$s</string>
+    <string name="value_waits">przerwy: %1$s, %2$s</string>
+    <string name="label_exercise_of">Ćwiczenie %1$d z %2$d</string>
+    <string name="label_set_of">Seria %1$d z %2$d</string>
+    <string name="label_set">Seria %d</string>
+    <string name="label_exercise">Ćwiczenie %d</string>
+    <string name="label_total">Łącznie: %s</string>
+    <string name="label_total_plain">Łącznie</string>
+    <string name="button_set_done">Zakończ serię</string>
+    <string name="label_all_done">Wszystko zrobione</string>
+    <string name="value_exercises_sets">Ćwiczenia: %1$d, serie: %2$d</string>
+    <string name="value_sets">Serie: %d</string>
+    <string name="label_no_goal">Bez celu</string>
+    <string name="value_goal_reached">Cel: %s, osiągnięty</string>
+    <string name="value_goal_over">Cel: %1$s, przekroczony o %2$s</string>
+    <string name="value_sets_and_waits">Serie:\u00A0%1$s, przerwy:\u00A0%2$s</string>
+    <string name="cd_countdown_to_set">Do następnej serii: %s</string>
+    <string name="cd_over_goal">Ponad cel: %s</string>
+    <plurals name="count_exercises">
+        <item quantity="one">%d ćwiczenie</item>
+        <item quantity="few">%d ćwiczenia</item>
+        <item quantity="many">%d ćwiczeń</item>
+        <item quantity="other">%d ćwiczenia</item>
+    </plurals>
+    <plurals name="count_sets_each">
+        <item quantity="one">po %d serii</item>
+        <item quantity="few">po %d serie</item>
+        <item quantity="many">po %d serii</item>
+        <item quantity="other">po %d serii</item>
+    </plurals>
+    <plurals name="count_sets">
+        <item quantity="one">%d seria</item>
+        <item quantity="few">%d serie</item>
+        <item quantity="many">%d serii</item>
+        <item quantity="other">%d serii</item>
+    </plurals>
 </resources>

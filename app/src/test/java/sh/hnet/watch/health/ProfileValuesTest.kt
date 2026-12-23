@@ -7,6 +7,7 @@ import sh.hnet.watch.health.profile.ProfileValues
 import sh.hnet.watch.health.profile.Sex
 import sh.hnet.watch.health.profile.StrideMode
 import sh.hnet.watch.health.profile.StrideSource
+import sh.hnet.watch.health.workout.StrengthChoice
 
 class ProfileValuesTest {
     private fun values(typed: Int = 0, automatic: Boolean = true, measured: Int = 0, height: Int = 185, run: Int = 0) = ProfileValues(
@@ -18,6 +19,7 @@ class ProfileValuesTest {
         quietNights = true,
         heartInterval = 30,
         autoPause = true,
+        strength = StrengthChoice(),
         measuredStrideMm = measured,
         measuredStrideDay = if (measured == 0) 0 else 20_800,
         measurements = if (measured == 0) 0 else 1,
@@ -76,6 +78,7 @@ class ProfileValuesTest {
         quietNights = true,
         heartInterval = 30,
         autoPause = true,
+        strength = StrengthChoice(),
         measuredStrideMm = 0,
         measuredStrideDay = 0,
         measurements = 0,

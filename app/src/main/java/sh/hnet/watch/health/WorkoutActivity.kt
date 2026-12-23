@@ -8,6 +8,7 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.lifecycleScope
@@ -17,8 +18,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import sh.hnet.watch.health.ui.HealthTheme
+import sh.hnet.watch.health.ui.SetsNumber
 import sh.hnet.watch.health.workout.Phase
 import sh.hnet.watch.health.workout.Session
+import sh.hnet.watch.health.workout.StrengthChoice
 
 /**
  * Trening (design SPEC §4): beginning a workout, following it, and what it came to. The workout itself doesn't need
@@ -52,6 +55,9 @@ class WorkoutActivity : ComponentActivity() {
 
 /** Trening's screens: the back stack's keys. */
 sealed interface WorkoutRoute {
+    /** Whether a workout is begun from here, or from a page above it. */
+    val begins: Boolean get() = this == Kinds || this == Strength || this == GoalTime || this == GoalSets
+
     data object Kinds : WorkoutRoute
     data object Countdown : WorkoutRoute
 
@@ -64,6 +70,13 @@ sealed interface WorkoutRoute {
 
     /** Trening's own settings. */
     data object Settings : WorkoutRoute
+
+    /** The strength training's ways to begin, and what its goals are set to. */
+    data object Strength : WorkoutRoute
+    data object GoalTime : WorkoutRoute
+    data object CustomTime : WorkoutRoute
+    data object GoalSets : WorkoutRoute
+    data class SetsOf(val number: SetsNumber) : WorkoutRoute
 }
 
 /** Trening's back stack, which follows the workout: kept while the activity is recreated for a configuration change. */
@@ -74,10 +87,17 @@ class WorkoutNavigation : ViewModel() {
     var starts by mutableIntStateOf(0)
         private set
 
+    /** What the strength training was last set to on its pages, before the profile has it; null: nothing since they were opened. */
+    var strength by mutableStateOf<StrengthChoice?>(null)
+
     /** The workout has begun, runs, is over: its screen comes with it. Told of when its phase changes. */
     fun follow(session: Session?) {
         when (session?.phase) {
-            Phase.COUNTDOWN -> show(WorkoutRoute.Kinds, WorkoutRoute.Countdown)
+            // Over the page it was begun on: given up, the countdown leads back there
+            Phase.COUNTDOWN -> {
+                val from = backStack.filter { it.begins }
+                show(*(from.ifEmpty { listOf(WorkoutRoute.Kinds) } + WorkoutRoute.Countdown).toTypedArray())
+            }
             Phase.RUNNING, Phase.PAUSED -> show(WorkoutRoute.During)
             Phase.ENDED -> show(WorkoutRoute.Kinds, WorkoutRoute.Summary(session.id, kept = false))
             // Written down for good, or never begun: what else is open stays

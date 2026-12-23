@@ -68,15 +68,17 @@ import kotlinx.coroutines.launch
 import sh.hnet.watch.health.HealthApplication
 import sh.hnet.watch.health.R
 import sh.hnet.watch.health.data.Workout
+import sh.hnet.watch.health.data.WorkoutSet
 import sh.hnet.watch.health.workout.At
 import sh.hnet.watch.health.workout.Floors
 import sh.hnet.watch.health.workout.Phase
 import sh.hnet.watch.health.workout.Pictures
+import sh.hnet.watch.health.workout.Plan
 import sh.hnet.watch.health.workout.Session
 import sh.hnet.watch.health.workout.WorkoutKind
 
-/** A workout as its summary shows it: what it came to, its heart rate over its time, and the shape of its route. */
-private class Summed(val workout: Workout, val heart: List<At>, val route: List<Pair<Float, Float>>)
+/** A workout as its summary shows it: what it came to, its heart rate over its time, the shape of its route, and a strength training's sets. */
+private class Summed(val workout: Workout, val heart: List<At>, val route: List<Pair<Float, Float>>, val sets: List<WorkoutSet>)
 
 /**
  * What a workout came to (design SPEC §4.6, board HK10). [session]: the workout just ended, while it can still be
@@ -87,7 +89,7 @@ private class Summed(val workout: Workout, val heart: List<At>, val route: List<
 fun SummaryScreen(app: HealthApplication, store: HealthApplication.Store, id: Long, session: Session?, onDone: () -> Unit, onDeleted: (() -> Unit)?) {
     val summed by remember(store, id) {
         val dao = store.database.workouts()
-        dao.observe(id).filterNotNull().distinctUntilChanged().map { Summed(it, Pictures.heart(it, dao.heart(id)), Pictures.route(dao.route(id))) }.flowOn(Dispatchers.Default)
+        dao.observe(id).filterNotNull().distinctUntilChanged().map { Summed(it, Pictures.heart(it, dao.heart(id)), Pictures.route(dao.route(id)), dao.sets(id)) }.flowOn(Dispatchers.Default)
     }.collectAsStateWithLifecycle(initialValue = null)
     val shown = summed
     // Nothing before it has been read
@@ -104,6 +106,8 @@ fun SummaryScreen(app: HealthApplication, store: HealthApplication.Store, id: Lo
     fun time(at: Long) = Format.time(context, Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).toLocalTime())
     val start = onDay(workout.start, time(workout.start), locale)
     val left = secondsLeft(session)
+    val parts = parts(workout, shown.sets)
+    val exercises = Plan.of(workout.plan) is Plan.Counted
     var asking by remember { mutableStateOf(false) }
     var deleted by remember { mutableStateOf(false) }
     val state = rememberTransformingLazyColumnState()
@@ -147,8 +151,18 @@ fun SummaryScreen(app: HealthApplication, store: HealthApplication.Store, id: Lo
                 item(key = "time") {
                     Column(Modifier.plain(this, spec).animateItem(), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(Format.clock(workout.active), style = MaterialTheme.typography.numeralSmall, maxLines = 1)
-                        if (kind.hasDistance && workout.distance > 0) Text(Format.way(workout.distance, locale), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        // One from before sets were counted has none, and no goal
+                        val lines = if (workout.plan.isNotEmpty()) goal(workout, shown.sets) else listOfNotNull(Format.way(workout.distance, locale).takeIf { kind.hasDistance && workout.distance > 0 })
+                        lines.forEachIndexed { index, line ->
+                            // A strength training's sets first, white; its goal under them
+                            val color = if (index == 0 && lines.size > 1) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                            Text(line, style = MaterialTheme.typography.bodyMedium, color = color, textAlign = TextAlign.Center)
+                        }
                     }
+                }
+                items(parts.size, key = { "part $it" }) { index ->
+                    val part = parts[index]
+                    NavRow(part.first, spec, onClick = {}, modifier = Modifier.animateItem(), value = part.second, icon = R.drawable.ic_fitness_center.takeIf { exercises }, iconTint = colorResource(R.color.workout_accent))
                 }
                 // Without a way the heart rate comes first (design SPEC §4.6)
                 val rows = listOf(Row.PACE, Row.ENERGY, Row.HEART, Row.STEPS, Row.CLIMB, Row.FLOORS).let { if (kind.hasDistance) it else listOf(Row.HEART) + (it - Row.HEART) }
@@ -208,6 +222,45 @@ fun SummaryScreen(app: HealthApplication, store: HealthApplication.Store, id: Lo
 /** What stands in the list without a surface of its own leaves it at the edges as the rows do, instead of being covered by them. */
 private fun Modifier.plain(scope: TransformingLazyColumnItemScope, spec: TransformationSpec): Modifier =
     fillMaxWidth().transformedHeight(scope, spec).graphicsLayer { with(scope) { with(spec) { applyContainerTransformation(scrollProgress) } } }
+
+/** What a strength training came to beside its goal, under its time (design SPEC §4.7, "The summaries"). */
+@Composable
+private fun goal(workout: Workout, sets: List<WorkoutSet>): List<String> = when (val plan = Plan.of(workout.plan)) {
+    Plan.Free -> listOf(stringResource(R.string.value_sets, sets.size), stringResource(R.string.label_no_goal))
+    is Plan.Lasting -> {
+        val goal = length((plan.ms / 60_000).toInt())
+        val over = ((workout.active - plan.ms) / 60_000).toInt()
+        listOf(
+            stringResource(R.string.value_sets, sets.size),
+            when {
+                workout.active < plan.ms -> stringResource(R.string.label_goal, goal)
+                over == 0 -> stringResource(R.string.value_goal_reached, goal)
+                else -> stringResource(R.string.value_goal_over, goal, Format.together(length(over)))
+            },
+        )
+    }
+    is Plan.Counted -> {
+        val made = sets.sumOf { it.until - it.start }
+        // Between the sets; what came after the last one is neither
+        val rests = sets.zipWithNext { before, next -> (next.start - before.until).coerceAtLeast(0) }.sum()
+        listOf(
+            stringResource(R.string.value_exercises_sets, (sets.size + plan.sets - 1) / plan.sets, sets.size),
+            stringResource(R.string.value_sets_and_waits, Format.together(duration(made)), Format.together(duration(rests))),
+        )
+    }
+}
+
+/** A strength training's parts with what each came to: the exercises of a goal of sets, their rests between included, else every set. */
+@Composable
+private fun parts(workout: Workout, sets: List<WorkoutSet>): List<Pair<String, String>> {
+    fun seconds(from: WorkoutSet, until: WorkoutSet) = ((until.until - from.start) / 1000).toInt()
+    val plan = Plan.of(workout.plan)
+    if (plan !is Plan.Counted) return sets.map { stringResource(R.string.label_set, it.number) to rest(seconds(it, it)) }
+    return sets.chunked(plan.sets).mapIndexed { index, of ->
+        val time = Format.together(rest(seconds(of.first(), of.last())))
+        stringResource(R.string.label_exercise, index + 1) to stringResource(R.string.value_join, Format.together(pluralStringResource(R.plurals.count_sets, of.size, of.size)), time)
+    }
+}
 
 /** For how many seconds the ended workout [session] can still be gone on with; null when it can't. */
 @Composable

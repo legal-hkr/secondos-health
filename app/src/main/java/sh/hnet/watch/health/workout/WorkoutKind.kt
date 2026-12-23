@@ -22,8 +22,8 @@ enum class Figure { TIME, DISTANCE, PACE, SPEED, STEPS, HEART, ENERGY, CLIMB, FL
 /**
  * The kinds of workouts (design SPEC §4.1), in the order the list has them. [key]: what the database, and later the
  * phone, know a kind by – for good. [first]: the values of the first page, the first of them larger; [more]: the rest
- * of what the kind measures, on the page after the heart rate – none, no page. [first] of the strength training is
- * that of a workout without sets, until those are built (LOGIKA §52, piece 3).
+ * of what the kind measures, on the page after the heart rate – none, no page. A strength training has the page of its
+ * sets first ([Sets]); [first] is what follows it.
  */
 enum class WorkoutKind(
     val key: String,

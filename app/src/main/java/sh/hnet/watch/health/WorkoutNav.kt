@@ -19,11 +19,17 @@ import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.SwipeToDismissBox
 import androidx.wear.compose.navigation3.rememberSwipeDismissableSceneStrategy
 import java.time.Year
+import kotlinx.coroutines.launch
 import sh.hnet.watch.health.profile.ProfileNumber
 import sh.hnet.watch.health.ui.CountdownScreen
+import sh.hnet.watch.health.ui.CustomTimeScreen
+import sh.hnet.watch.health.ui.GoalSetsScreen
+import sh.hnet.watch.health.ui.GoalTimeScreen
 import sh.hnet.watch.health.ui.HealthTimeText
 import sh.hnet.watch.health.ui.HistoryScreen
 import sh.hnet.watch.health.ui.KindsScreen
+import sh.hnet.watch.health.ui.SetsNumberScreen
+import sh.hnet.watch.health.ui.StrengthScreen
 import sh.hnet.watch.health.ui.SummaryScreen
 import sh.hnet.watch.health.ui.WorkoutScreen
 import sh.hnet.watch.health.ui.WorkoutSettingsScreen
@@ -31,7 +37,10 @@ import sh.hnet.watch.health.ui.rememberMoment
 import sh.hnet.watch.health.ui.rememberProfile
 import sh.hnet.watch.health.workout.HeartZones
 import sh.hnet.watch.health.workout.Phase
+import sh.hnet.watch.health.workout.Plan
 import sh.hnet.watch.health.workout.Session
+import sh.hnet.watch.health.workout.StrengthChoice
+import sh.hnet.watch.health.workout.WorkoutKind
 
 /** Trening's navigation, as Zdrowie's ([HealthNav]): Back is a swipe to the right; the first screen – the kinds, or the workout under way, which runs on – closes Trening. */
 @Composable
@@ -76,6 +85,12 @@ fun WorkoutNav(navigation: WorkoutNavigation, app: HealthApplication, onFinish: 
     fun leave(route: WorkoutRoute) {
         if (backStack.lastOrNull() == route) back()
     }
+    val strength = navigation.strength ?: profile.strength
+    fun choose(choice: StrengthChoice) {
+        navigation.strength = choice
+        app.scope.launch { store.profile.setStrength(choice) }
+    }
+    val startStrength = { plan: Plan -> workouts.begin(WorkoutKind.STRENGTH, plan) }
     AppScaffold(timeText = { HealthTimeText() }) {
         NavDisplay(
             backStack = backStack,
@@ -86,13 +101,28 @@ fun WorkoutNav(navigation: WorkoutNavigation, app: HealthApplication, onFinish: 
                     First(onFinish) { key(navigation.starts) {
                         KindsScreen(
                             kinds,
-                            onKind = workouts::begin,
+                            onKind = { if (it == WorkoutKind.STRENGTH) go(WorkoutRoute.Strength) else workouts.begin(it) },
                             onSettings = { go(WorkoutRoute.Settings) },
                             onHistory = { go(WorkoutRoute.History) },
                         )
                     } }
                 }
                 entry<WorkoutRoute.Settings> { WorkoutSettingsScreen(app, store) }
+                entry<WorkoutRoute.Strength> { StrengthScreen(strength, startStrength, onTime = { go(WorkoutRoute.GoalTime) }, onSets = { go(WorkoutRoute.GoalSets) }) }
+                entry<WorkoutRoute.GoalTime> { GoalTimeScreen(strength, ::choose, onCustom = { go(WorkoutRoute.CustomTime) }, startStrength) }
+                entry<WorkoutRoute.CustomTime> { route ->
+                    CustomTimeScreen(strength) {
+                        choose(it)
+                        leave(route)
+                    }
+                }
+                entry<WorkoutRoute.GoalSets> { GoalSetsScreen(strength, onNumber = { go(WorkoutRoute.SetsOf(it)) }, startStrength) }
+                entry<WorkoutRoute.SetsOf> { route ->
+                    SetsNumberScreen(route.number, strength) {
+                        choose(it)
+                        leave(route)
+                    }
+                }
                 entry<WorkoutRoute.Countdown> { route -> Lasting(session, { it.phase == Phase.COUNTDOWN }) { CountdownScreen(it, onCancel = { leave(route) }) } }
                 entry<WorkoutRoute.During> {
                     First(onFinish) {
