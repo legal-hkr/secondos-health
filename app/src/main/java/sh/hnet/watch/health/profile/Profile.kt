@@ -92,6 +92,9 @@ const val CONGRATULATIONS_KEY = "health_congratulations"
 /** How often the watch measures the heart rate by itself, in minutes – one of [HeartRule.INTERVALS], 0: never (design SPEC §3.6). */
 const val HEART_INTERVAL_KEY = "health_heart_interval"
 
+/** Whether a workout on foot or on a bicycle pauses by itself while nothing moves (design SPEC §4.3; owner's D170: one switch for all of them). On unless turned off. */
+const val AUTO_PAUSE_KEY = "health_auto_pause"
+
 /** Where the step length in use comes from (SPEC §3.5: "Ze wzrostu", "Z GPS: 12 gru", "Wpisana"). */
 enum class StrideSource { HEIGHT, GPS, TYPED }
 
@@ -116,6 +119,8 @@ data class ProfileValues(
     val quietNights: Boolean,
     /** How often the watch measures the heart rate by itself, in minutes; 0: never. */
     val heartInterval: Int,
+    /** Whether a workout pauses by itself while nothing moves. */
+    val autoPause: Boolean,
     /**
      * The step length measured with GPS, in millimetres – the median of the last few measurements –, and the day of
      * the last of them (days since 1970, the watch's zone); 0 before any.
@@ -212,6 +217,7 @@ class Profile(private val context: Context) {
             moveReminder = prefs[MOVE_REMINDER] ?: true,
             quietNights = prefs[QUIET_NIGHTS] ?: true,
             heartInterval = prefs[HEART_INTERVAL]?.takeIf { it in HeartRule.INTERVALS } ?: HeartRule.DEFAULT_INTERVAL,
+            autoPause = prefs[AUTO_PAUSE] ?: true,
             measuredStrideMm = prefs[MEASURED_STRIDE] ?: 0,
             measuredStrideDay = prefs[MEASURED_STRIDE_DAY] ?: 0,
             measurements = measurements(prefs[MEASURED_STRIDES]).size,
@@ -302,6 +308,11 @@ class Profile(private val context: Context) {
         return true
     }
 
+    /** The workouts' automatic pause, on or off. */
+    suspend fun setAutoPause(on: Boolean) {
+        context.profileStore.edit { it[AUTO_PAUSE] = on }
+    }
+
     /** The move reminder and its hour's congratulation, on or off. */
     suspend fun setMoveReminder(on: Boolean) {
         context.profileStore.edit { it[MOVE_REMINDER] = on }
@@ -330,6 +341,7 @@ class Profile(private val context: Context) {
         val MOVE_REMINDER = booleanPreferencesKey(MOVE_REMINDER_KEY)
         val QUIET_NIGHTS = booleanPreferencesKey(QUIET_NIGHTS_KEY)
         val HEART_INTERVAL = intPreferencesKey(HEART_INTERVAL_KEY)
+        val AUTO_PAUSE = booleanPreferencesKey(AUTO_PAUSE_KEY)
         val REMINDED_HOUR = longPreferencesKey("reminded_hour")
         val MEASURED_STRIDE = intPreferencesKey("measured_stride_mm")
         val MEASURED_STRIDE_DAY = longPreferencesKey("measured_stride_day")

@@ -26,7 +26,7 @@ class WorkoutNotice(private val context: Context) {
         val heart = figures.heart.takeIf { it > 0 }?.let { context.getString(R.string.notif_workout_heart, Format.number(it, locale)) }
         val distance = figures.distance.takeIf { session.kind.hasDistance && it > 0 }?.let { Format.together(Format.distance(it, locale)) }
         val text = when {
-            session.phase == Phase.PAUSED -> context.getString(R.string.label_paused)
+            session.halt != null -> context.getString(session.halt.label)
             heart != null && distance != null -> context.getString(R.string.notif_workout_heart_distance, heart, distance)
             else -> heart ?: distance?.let { context.getString(R.string.notif_workout_distance, it) }
         }
@@ -59,9 +59,34 @@ class WorkoutNotice(private val context: Context) {
 
     fun cancel() = manager.cancel(ID)
 
+    /** A workout of [kind] that lasted [time] has ended by itself: "Zakończono trening", "Trening siłowy, 52:30" (design SPEC §4.3, §4.6). It opens Trening, where the history is. */
+    fun ended(kind: WorkoutKind, time: Long) {
+        Notices.channels(context, manager)
+        val open = PendingIntent.getActivity(
+            context,
+            0,
+            Intent(context, WorkoutActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        manager.notify(
+            ENDED_ID,
+            Notification.Builder(context, Notices.WORKOUT_ENDED)
+                .setSmallIcon(kind.icon)
+                .setLargeIcon(Notices.picture(context, kind.icon, context.getColor(R.color.workout_accent)))
+                .setContentTitle(context.getString(R.string.notif_workout_ended))
+                .setContentText(context.getString(R.string.notif_workout_title, context.getString(kind.label), Format.clock(time)))
+                .setCategory(Notification.CATEGORY_STATUS)
+                .setLocalOnly(true)
+                .setAutoCancel(true)
+                .setContentIntent(open)
+                .build(),
+        )
+    }
+
     private companion object {
-        /** Another than the congratulations' card's. */
+        /** Others than the congratulations' card's. */
         const val ID = 3
+        const val ENDED_ID = 4
 
         /** `Notification.CATEGORY_WORKOUT`, which Android names from version 12 on. */
         const val CATEGORY = "workout"

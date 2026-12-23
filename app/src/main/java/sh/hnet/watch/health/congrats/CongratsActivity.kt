@@ -98,6 +98,7 @@ class CongratsActivity : ComponentActivity() {
             finish()
             return
         }
+        congratulator.momentsCome()
         setContent {
             HealthTheme { CongratsScreen(moments, goals, hour, onDone = ::finish) }
         }
@@ -119,6 +120,11 @@ class CongratsActivity : ComponentActivity() {
             finish()
         }
         super.onStop()
+    }
+
+    override fun onDestroy() {
+        congratulator.momentsGone()
+        super.onDestroy()
     }
 
     /** Nobody could see it: what it was to say waits for the next look – the hour's own without another stir. */

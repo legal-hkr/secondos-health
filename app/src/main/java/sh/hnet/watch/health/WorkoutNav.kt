@@ -26,6 +26,7 @@ import sh.hnet.watch.health.ui.HistoryScreen
 import sh.hnet.watch.health.ui.KindsScreen
 import sh.hnet.watch.health.ui.SummaryScreen
 import sh.hnet.watch.health.ui.WorkoutScreen
+import sh.hnet.watch.health.ui.WorkoutSettingsScreen
 import sh.hnet.watch.health.ui.rememberMoment
 import sh.hnet.watch.health.ui.rememberProfile
 import sh.hnet.watch.health.workout.HeartZones
@@ -81,7 +82,17 @@ fun WorkoutNav(navigation: WorkoutNavigation, app: HealthApplication, onFinish: 
             onBack = { back() },
             sceneStrategies = listOf(rememberSwipeDismissableSceneStrategy()),
             entryProvider = entryProvider {
-                entry<WorkoutRoute.Kinds> { First(onFinish) { key(navigation.starts) { KindsScreen(kinds, onKind = workouts::begin, onHistory = { go(WorkoutRoute.History) }) } } }
+                entry<WorkoutRoute.Kinds> {
+                    First(onFinish) { key(navigation.starts) {
+                        KindsScreen(
+                            kinds,
+                            onKind = workouts::begin,
+                            onSettings = { go(WorkoutRoute.Settings) },
+                            onHistory = { go(WorkoutRoute.History) },
+                        )
+                    } }
+                }
+                entry<WorkoutRoute.Settings> { WorkoutSettingsScreen(app, store) }
                 entry<WorkoutRoute.Countdown> { route -> Lasting(session, { it.phase == Phase.COUNTDOWN }) { CountdownScreen(it, onCancel = { leave(route) }) } }
                 entry<WorkoutRoute.During> {
                     First(onFinish) {

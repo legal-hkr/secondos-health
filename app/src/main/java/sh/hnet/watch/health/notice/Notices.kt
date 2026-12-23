@@ -23,20 +23,25 @@ object Notices {
     /** "Trening": the workout under way. It says where it stands and stirs nothing. */
     const val WORKOUT = "workout"
 
+    /** A workout that ended by itself. */
+    const val WORKOUT_ENDED = "workout_ended"
+
     /**
-     * The channel as it is to be: made again whenever something is posted – its name follows the language.
+     * The channels as they are to be: made again whenever something is posted – its name follows the language.
      * Default importance, so that the launcher shows them as it shows notifications, and one short stir instead of
      * the system's own, longer pattern: "a short haptic" (SPEC §3.4). The watch has nothing to sound with. What a
      * channel is made with stays: importance and vibration are the user's to change from then on, not the app's.
      */
     fun channels(context: Context, manager: NotificationManager) {
-        manager.createNotificationChannel(
-            NotificationChannel(CONGRATULATIONS, context.getString(R.string.channel_congrats), NotificationManager.IMPORTANCE_DEFAULT).apply {
-                enableVibration(true)
-                vibrationPattern = SHORT
-                setSound(null, null)
-            },
-        )
+        for ((id, name) in listOf(CONGRATULATIONS to R.string.channel_congrats, WORKOUT_ENDED to R.string.notif_workout_ended)) {
+            manager.createNotificationChannel(
+                NotificationChannel(id, context.getString(name), NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    enableVibration(true)
+                    vibrationPattern = SHORT
+                    setSound(null, null)
+                },
+            )
+        }
         manager.createNotificationChannel(NotificationChannel(WORKOUT, context.getString(R.string.app_workout), NotificationManager.IMPORTANCE_LOW))
         // Asked for first: deleting writes the system's notification settings anew every time, also for a channel long gone
         for (id in LEGACY) if (manager.getNotificationChannel(id) != null) manager.deleteNotificationChannel(id)

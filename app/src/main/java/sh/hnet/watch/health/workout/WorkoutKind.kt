@@ -105,6 +105,9 @@ enum class WorkoutKind(
     ),
     ;
 
+    /** Whether it pauses by itself while nothing moves (owner's D170). */
+    val autoPause: Boolean get() = this == WALK || this == RUN || this == HIKE || this == BIKE
+
     /** Whether how fast it goes is told as a speed (km/h) and not as a pace (min/km). */
     val bySpeed: Boolean get() = motion == Motion.CARRIED
 

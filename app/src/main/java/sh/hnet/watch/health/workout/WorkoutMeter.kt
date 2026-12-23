@@ -1,11 +1,14 @@
 package sh.hnet.watch.health.workout
 
+import androidx.annotation.StringRes
+import java.util.TreeMap
+import sh.hnet.watch.health.R
 import sh.hnet.watch.health.data.Energy
 import sh.hnet.watch.health.data.WorkoutMinute
 import sh.hnet.watch.health.heart.HeartMeasure
-import java.util.TreeMap
 import kotlin.math.cos
 import kotlin.math.hypot
+import sh.hnet.watch.health.steps.MinuteSteps
 
 /**
  * A position as the satellites gave it: when, in milliseconds after the watch's start, where, how high (null: not
@@ -16,8 +19,23 @@ data class Fix(val at: Long, val latitude: Double, val longitude: Double, val al
 /** A reading of the heart rate: [at] in milliseconds after the watch's start. */
 data class Beat(val at: Long, val bpm: Int)
 
-/** Whether something is measured: not at all in this workout, not yet, now, or no longer. */
-enum class Signal { NONE, SEARCHING, FOUND, LOST }
+/** Whether something is measured: not at all in this workout, not yet, now, no longer, or turned off to save the battery. */
+enum class Signal { NONE, SEARCHING, FOUND, LOST, OFF }
+
+/**
+ * Why a workout stands (design SPEC §4.3): its owner paused it, nothing moves, or the watch is off the wrist. [key]:
+ * what the database knows it by – for good; [label]: what the screens call it.
+ */
+enum class Halt(val key: Int, @StringRes val label: Int) {
+    BY_HAND(0, R.string.label_paused), STILL(1, R.string.label_autopause), OFF_WRIST(2, R.string.label_watch_off);
+
+    companion object {
+        fun of(key: Int): Halt = entries.firstOrNull { it.key == key } ?: BY_HAND
+    }
+}
+
+/** A pause there was, or is ([until] null). */
+data class Pause(val from: Long, val until: Long?, val halt: Halt)
 
 /** What a workout has come to: the way in millimetres, the energy in calories, the climb in millimetres, the speeds in millimetres a second (0: not known). */
 data class Figures(
@@ -34,7 +52,12 @@ data class Figures(
     val highestHeart: Int = 0,
     val gps: Signal = Signal.NONE,
     val heartSignal: Signal = Signal.SEARCHING,
+    /** For how much of the workout its way was measured, in milliseconds, where that ended before it ([WorkoutMeter.blind]); null: for all of it. */
+    val wayMs: Long? = null,
 ) {
+    /** The mean speed of a workout that has lasted [time], in millimetres a second. */
+    fun average(time: Long): Int = (wayMs ?: time).let { if (it >= 1000) (distance * 1000 / it).toInt() else 0 }
+
     val floors: Int get() = Floors.of(climbed)
 }
 
@@ -58,6 +81,8 @@ data class Carried(
     val heartSum: Long = 0,
     val heartCount: Int = 0,
     val highestHeart: Int = 0,
+    /** [Figures.wayMs]. */
+    val wayMs: Long? = null,
 )
 
 /**
@@ -70,12 +95,17 @@ data class Carried(
  * scatter); steps made there only say how long a step is. Steps made elsewhere – before the first position, in a
  * building – make the way by that length. Without steps, a gap between two positions is the straight line.
  *
+ * A pause by hand begins and ends when it is said to; one that the watch makes by itself ([Halt.STILL],
+ * [Halt.OFF_WRIST]) is told of late, and so is its end: what is measured in it waits, and counts from the moment it
+ * turns out to have been over. The steps made while the pause was one belong to no part of the workout, and still to
+ * the day: [minutes] has their way, so that nobody else has to tell which steps those were.
+ *
  * All is kept by the minute of the wall clock, as [clock] has it, the time at which the watch started: the day's
  * minutes take their part from there ([minutes]). Pure, and for one thread.
  */
 class WorkoutMeter(val kind: WorkoutKind, private val body: Body, private val clock: Long, private val carried: Carried = Carried()) {
-    /** A stretch without a pause; [until] null: it goes on. */
-    private class Run(val from: Long, var until: Long? = null) {
+    /** A stretch without a pause; [until] null: it goes on. [halt]: why it ended. */
+    private class Run(val from: Long, var until: Long? = null, var halt: Halt = Halt.BY_HAND) {
         fun has(at: Long): Boolean = at >= from && until.let { it == null || at < it }
     }
 
@@ -92,9 +122,15 @@ class WorkoutMeter(val kind: WorkoutKind, private val body: Body, private val cl
         var climbed = 0.0
         var heartSum = 0L
         var heartCount = 0
+
+        /** Steps made in an automatic pause: the day's, not the workout's. */
+        var aside = 0
     }
 
     private class Made(val at: Long, val steps: Int)
+
+    /** Something measured at [at], in a pause the watch made by itself: [count] counts it, if it wasn't one any more. */
+    private class Told(val at: Long, val count: () -> Unit)
 
     private val runs = ArrayList<Run>()
     private val minutes = TreeMap<Long, Minute>()
@@ -103,6 +139,7 @@ class WorkoutMeter(val kind: WorkoutKind, private val body: Body, private val cl
     private var endedAt: Long? = null
     private var cut = false
     private val late = ArrayList<() -> Unit>()
+    private val told = ArrayList<Told>()
 
     private var lastCount: Long? = null
     private val undecided = ArrayDeque<Made>()
@@ -123,29 +160,60 @@ class WorkoutMeter(val kind: WorkoutKind, private val body: Body, private val cl
     private var distanceTold = 0L
     private var energyTold = 0L
 
+    /** When positions were given up for good ([blind]), and for how long the workout had lasted then. */
+    private var wayMs: Long? = carried.wayMs
+    private var blind = false
+
     private val newBeats = ArrayList<Beat>()
     private val newFixes = ArrayList<Fix>()
 
     val paused: Boolean get() = runs.lastOrNull()?.until != null
 
-    /** The pauses there were, each from – to; the one under way ends with null. */
-    val pauses: List<Pair<Long, Long?>>
+    /** Why it stands; null while it goes on. */
+    val halt: Halt? get() = runs.lastOrNull()?.let { if (it.until != null) it.halt else null }
+
+    /** The pauses there were; the one under way ends with null. */
+    val pauses: List<Pause>
         get() = runs.mapIndexedNotNull { index, run ->
             val until = run.until ?: return@mapIndexedNotNull null
             val next = runs.getOrNull(index + 1)
-            if (next == null && endedAt != null && cut) null else until to next?.from
+            if (next == null && endedAt != null && cut) null else Pause(until, next?.from, run.halt)
         }
 
-    /** The stretches it ran in, each from – until; the one it runs in ends with null. */
-    val stretches: List<Pair<Long, Long?>> get() = runs.map { it.from to it.until }
+    /**
+     * The stretches whose steps the workout answers for, each from – until, the one under way with null: those it ran
+     * in, and on foot its automatic pauses.
+     */
+    val stretches: List<Pair<Long, Long?>>
+        get() = runs.map { it.from to it.until } + if (kind.motion == Motion.ON_FOOT) pauses.filter { it.halt == Halt.STILL }.map { it.from to (it.until ?: endedAt) } else emptyList()
 
-    /** Begins, or goes on after a pause. */
+    /** Begins, or goes on after a pause – a while ago, perhaps, but not before the pause began. */
     fun go(at: Long) {
-        if (runs.isEmpty() || paused) runs += Run(at)
+        val until = runs.lastOrNull()?.let { it.until ?: return }
+        runs += Run(maxOf(at, until ?: at))
+        settle()
     }
 
-    fun pause(at: Long) {
-        runs.lastOrNull()?.let { if (it.until == null) it.until = maxOf(at, it.from) }
+    /** Stands since [at], for [halt]. Standing already, it stands for another reason from then on. */
+    fun pause(at: Long, halt: Halt = Halt.BY_HAND) {
+        val run = runs.lastOrNull() ?: return
+        val until = run.until
+        if (until == null) {
+            run.until = maxOf(at, run.from)
+            run.halt = halt
+        } else if (run.halt != halt) {
+            // What was measured until now was measured in the pause as it was
+            settle()
+            val from = maxOf(at, until)
+            runs += Run(from, from, halt)
+        }
+    }
+
+    /** There are no positions any more, from [at] on: the battery is low. Without steps the way ends with them. */
+    fun blind(at: Long) {
+        if (blind) return
+        blind = true
+        if (kind.motion != Motion.ON_FOOT && wayMs == null) wayMs = activeMs(at)
     }
 
     /** The workout is over at [at] – unless [undoEnd] says otherwise: what is told of the time after it waits until then. */
@@ -164,6 +232,37 @@ class WorkoutMeter(val kind: WorkoutKind, private val body: Body, private val cl
         late.toList().also { late.clear() }.forEach { it() }
     }
 
+    /**
+     * The workout was over at [at] already, and nobody said so: what came after that isn't part of it. Only of what
+     * wasn't given away yet: neither the [minutes] nor [takeBeats] and [takeRoute] take anything back. Gives back
+     * when it ended: with the last pause before [at], if it stood then. The steps made since are the day's: on foot
+     * it has them already and hears of their way as of those of a pause, of the others it hears now ([returned]).
+     */
+    fun cut(at: Long): Long {
+        settle()
+        while (runs.size > 1 && runs.last().from >= at) runs.removeAt(runs.lastIndex)
+        val run = runs.lastOrNull() ?: return at
+        val over = maxOf(run.from, minOf(run.until ?: at, at))
+        run.until = over
+        cut = true
+        endedAt = over
+        late.clear()
+        undecided.removeAll { it.at > over }
+        newBeats.removeAll { it.at > over }
+        newFixes.removeAll { it.at > over }
+        wayMs = wayMs?.let { minOf(it, activeMs(over)) }
+        for ((minute, of) in minutes.tailMap(minuteAt(over), false).toMap()) {
+            if (kind.motion == Motion.CARRIED && of.steps > 0) returned += MinuteSteps(minute, of.steps)
+            minutes[minute] = Minute().apply { aside = of.aside + if (kind.motion == Motion.CARRIED) 0 else of.steps }
+        }
+        distanceTold = 0
+        energyTold = 0
+        return over
+    }
+
+    /** Steps the day was never told of, because something carried whoever made them – so it seemed, until the workout was [cut]. */
+    val returned = ArrayList<MinuteSteps>()
+
     /** Whether [at] lies in the workout, pauses left out. */
     fun active(at: Long): Boolean = runs.any { it.has(at) }
 
@@ -180,12 +279,34 @@ class WorkoutMeter(val kind: WorkoutKind, private val body: Body, private val cl
             count < before -> count
             else -> count - before
         }.coerceIn(0, MOST_STEPS).toInt()
-        if (made == 0 || !active(at)) return
-        minuteOf(at).steps += made
+        if (made > 0) add(at) { made(made, at) }
+    }
+
+    private fun made(steps: Int, at: Long) {
+        if (!active(at)) {
+            if (kind.motion == Motion.ON_FOOT && pauses.any { it.halt == Halt.STILL && at >= it.from && (it.until == null || at < it.until) }) minuteOf(at).aside += steps
+            return
+        }
+        minuteOf(at).steps += steps
         if (kind.motion != Motion.ON_FOOT) return
-        recentSteps += Made(at, made)
+        recentSteps += Made(at, steps)
         while (recentSteps.size > 1 && at - recentSteps.first().at > RECENT_MS) recentSteps.removeFirst()
-        undecided += Made(at, made)
+        undecided += Made(at, steps)
+    }
+
+    /** Counts what was measured at [at] – now, or, in a pause the watch made by itself, once it is known whether it was one then. */
+    private fun add(at: Long, count: () -> Unit) {
+        val last = runs.lastOrNull()
+        val until = last?.until
+        if (until != null && at >= until && last.halt != Halt.BY_HAND) told += Told(at, count) else count()
+    }
+
+    /** What waits of the minutes before [before] is counted, as things stand. */
+    private fun settle(before: Long = Long.MAX_VALUE) {
+        if (told.isEmpty()) return
+        val known = told.filter { minuteAt(it.at) < before }
+        told.removeAll(known.toSet())
+        known.forEach { it.count() }
     }
 
     /** Where the counter stood before the workout: the first step after it is known for one. */
@@ -201,10 +322,20 @@ class WorkoutMeter(val kind: WorkoutKind, private val body: Body, private val cl
         good = fix
         recentFixes += fix
         while (fix.at - recentFixes.first().at > RECENT_MS) recentFixes.removeFirst()
+        add(fix.at) { way(before, fix) }
+    }
+
+    /** The way from one position to the next, [fix], and the route's part of it. */
+    private fun way(before: Fix?, fix: Fix) {
         val run = runs.firstOrNull { it.has(fix.at) } ?: return
         // The route has a position a second while there is movement: standing still adds nothing to it
         if (fix.speed >= MOVING_M_PER_S || newFixes.isEmpty()) newFixes += fix
-        if (before == null || !run.has(before.at)) return
+        if (before == null) return
+        if (!run.has(before.at)) {
+            // The receiver was off in the pause: the way since the workout goes on is the line from where it stood
+            if (kind.motion != Motion.ON_FOOT && before.at < run.from && fix.at - run.from in GAP_MS..LOST_MS) between(before, fix, since = run.from)
+            return
+        }
         val gap = fix.at - before.at
         if (gap <= GAP_MS) {
             // m/s × ms = mm
@@ -214,15 +345,18 @@ class WorkoutMeter(val kind: WorkoutKind, private val body: Body, private val cl
             val last = covers.lastOrNull()
             if (last != null && last[1] == before.at) last[1] = fix.at else covers += longArrayOf(before.at, fix.at)
         } else if (kind.motion != Motion.ON_FOOT && gap <= LOST_MS) {
-            between(before, fix)
+            between(before, fix, since = before.at)
         }
     }
 
-    /** The straight line over a gap the receiver was lost in, spread evenly over its minutes. */
-    private fun between(from: Fix, to: Fix) {
-        val way = metres(from, to) * 1000
-        val length = to.at - from.at
-        var at = from.at
+    /**
+     * The straight line over a gap the receiver was lost in, or off, spread evenly over the minutes since [since]. A
+     * pause may have been travelled: no more than what the speed now makes possible, and a half.
+     */
+    private fun between(from: Fix, to: Fix, since: Long) {
+        val length = to.at - since
+        val way = (metres(from, to) * 1000).let { if (since > from.at) minOf(it, to.speed * 1.5 * length) else it }
+        var at = since
         while (at < to.at) {
             val end = minOf(to.at, (Math.floorDiv(clock + at, Stretch.MINUTE_MS) + 1) * Stretch.MINUTE_MS - clock)
             minuteOf(at).apply {
@@ -245,8 +379,13 @@ class WorkoutMeter(val kind: WorkoutKind, private val body: Body, private val cl
         contact = true
         val now = Beat(at, value)
         beat = now
-        if (!active(at)) return
-        minuteOf(at).apply {
+        add(at) { beat(now) }
+    }
+
+    private fun beat(now: Beat) {
+        if (!active(now.at)) return
+        val value = now.bpm
+        minuteOf(now.at).apply {
             heartSum += value
             heartCount++
         }
@@ -260,7 +399,7 @@ class WorkoutMeter(val kind: WorkoutKind, private val body: Body, private val cl
     /** The height changed by [metres]: what goes up counts. */
     fun climb(at: Long, metres: Float) {
         if (!kind.climbs || waits(at) { climb(at, metres) }) return
-        if (metres > 0 && active(at)) minuteOf(at).climbed += metres * 1000.0
+        if (metres > 0) add(at) { if (active(at)) minuteOf(at).climbed += metres * 1000.0 }
     }
 
     /** Whether what is told of [at] has to wait: the workout is over by then, or perhaps isn't. */
@@ -294,6 +433,7 @@ class WorkoutMeter(val kind: WorkoutKind, private val body: Body, private val cl
             highestHeart = highest,
             gps = when {
                 !kind.gps -> Signal.NONE
+                blind -> Signal.OFF
                 good.let { it != null && now - it.at <= SILENT_MS } -> Signal.FOUND
                 good != null -> Signal.LOST
                 else -> Signal.SEARCHING
@@ -303,20 +443,31 @@ class WorkoutMeter(val kind: WorkoutKind, private val body: Body, private val cl
                 beat == null && contact -> Signal.SEARCHING
                 else -> Signal.LOST
             },
+            wayMs = wayMs,
         )
     }
 
     /**
      * What the workout is to its day, minute by minute, from the minute [from] up to, not with, [until]: how long it
      * lasted in each, the energy, and the way made on foot – that of a bicycle, a horse, wheels or skis is the
-     * workout's alone (owner's D160).
+     * workout's alone (owner's D160). The steps of its automatic pauses are walked as any others of the day: they
+     * have their way and their energy here, and no time.
      */
     fun minutes(now: Long, from: Long, until: Long = Long.MAX_VALUE): List<WorkoutMinute> {
+        settle(until)
+        return told(now, from, until)
+    }
+
+    /** The minutes from [from] on as they stand now, though they may yet turn out otherwise: for whoever has to go on without this meter. */
+    fun waiting(now: Long, from: Long): List<WorkoutMinute> = told(now, from, Long.MAX_VALUE)
+
+    private fun told(now: Long, from: Long, until: Long): List<WorkoutMinute> {
         decide(now)
         val parts = parts(now)
         val length = lengths(parts)
-        return parts.filter { it.minute in from..<until && it.activeMs > 0 }.map { part ->
+        return parts.filter { it.minute in from..<until && (it.activeMs > 0 || it.of.aside > 0) }.map { part ->
             val stretch = stretch(part, length)
+            val aside = part.of.aside.toLong() * body.strideMm
             WorkoutMinute(
                 minute = part.minute,
                 seconds = (part.activeMs / 1000).toInt(),
@@ -324,8 +475,8 @@ class WorkoutMeter(val kind: WorkoutKind, private val body: Body, private val cl
                     Motion.ON_FOOT -> stretch.distanceMm
                     Motion.IN_PLACE -> part.of.steps.toLong() * body.strideMm
                     Motion.CARRIED -> 0
-                },
-                energy = kind.effort.active(stretch, body),
+                } + aside,
+                energy = (if (part.activeMs > 0) kind.effort.active(stretch, body) else 0) + Effort.OnFoot.active(Stretch(0, aside), body),
             )
         }
     }

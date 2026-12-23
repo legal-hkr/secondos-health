@@ -241,6 +241,12 @@ interface StepDao {
     @Query("DELETE FROM workoutroute WHERE workout NOT IN (SELECT id FROM workout)")
     suspend fun forgetWorkoutRoutes()
 
+    @Query("DELETE FROM workoutset WHERE workout NOT IN (SELECT id FROM workout)")
+    suspend fun forgetWorkoutSets()
+
+    @Query("DELETE FROM workoutminute")
+    suspend fun forgetWaitingMinutes()
+
     /**
      * "Usuń wszystkie dane" (SPEC §7.1): everything measured goes. The ledger stays: the counter's steps so far are
      * accounted for, and must not come back as new ones.
@@ -256,6 +262,8 @@ interface StepDao {
         forgetWorkoutPauses()
         forgetWorkoutHeart()
         forgetWorkoutRoutes()
+        forgetWorkoutSets()
+        forgetWaitingMinutes()
         // What the phone took are steps too. When it last took any is not, and stays
         forgetSent()
     }
@@ -582,10 +590,10 @@ private fun markCongratulated(connection: SQLiteConnection) {
 // a day was congratulated for; 6: nothing new to keep – the hours on the move are counted by another rule; 7: the heart
 // rate (heart, heartday); 8: nothing new to keep – fewer steps make an hour on the move; 9: what
 // the phone has of the heart rate; 10: the workouts (workout, workoutpause, workoutheart, workoutroute) and their part
-// of the minutes
+// of the minutes; 11: why a workout was paused, what a strength training was to be and its sets (workoutset), minutes of the one under way that wait (workoutminute)
 @Database(
-    entities = [Minute::class, Day::class, Ledger::class, Sent::class, Sync::class, Heart::class, HeartDay::class, Workout::class, WorkoutPause::class, WorkoutHeart::class, WorkoutPosition::class],
-    version = 10,
+    entities = [Minute::class, Day::class, Ledger::class, Sent::class, Sync::class, Heart::class, HeartDay::class, Workout::class, WorkoutPause::class, WorkoutHeart::class, WorkoutPosition::class, WorkoutSet::class, WorkoutMinute::class],
+    version = 11,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3, spec = HoursOfDays::class),
@@ -596,6 +604,7 @@ private fun markCongratulated(connection: SQLiteConnection) {
         AutoMigration(from = 7, to = 8, spec = HoursBySteps::class),
         AutoMigration(from = 8, to = 9),
         AutoMigration(from = 9, to = 10, spec = WayOfSteps::class),
+        AutoMigration(from = 10, to = 11),
     ],
 )
 abstract class HealthDatabase : RoomDatabase() {

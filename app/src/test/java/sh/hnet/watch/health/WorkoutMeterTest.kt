@@ -7,6 +7,8 @@ import sh.hnet.watch.health.workout.Beat
 import sh.hnet.watch.health.workout.Body
 import sh.hnet.watch.health.workout.Carried
 import sh.hnet.watch.health.workout.Fix
+import sh.hnet.watch.health.workout.Halt
+import sh.hnet.watch.health.workout.Pause
 import sh.hnet.watch.health.workout.Signal
 import sh.hnet.watch.health.workout.WorkoutKind
 import sh.hnet.watch.health.workout.WorkoutMeter
@@ -42,7 +44,7 @@ class WorkoutMeterTest {
         assertEquals(30 * s, meter.activeMs(100 * s))
         meter.go(100 * s)
         assertEquals(35 * s, meter.activeMs(105 * s))
-        assertEquals(listOf(40 * s to 100 * s), meter.pauses)
+        assertEquals(listOf(Pause(40 * s, 100 * s, Halt.BY_HAND)), meter.pauses)
         // What happened in the pause didn't happen in the workout
         assertEquals(false, meter.active(50 * s))
         assertEquals(true, meter.active(39 * s))
@@ -181,7 +183,7 @@ class WorkoutMeterTest {
         assertEquals(72, meter.figures(36 * s).steps)
         assertEquals(36 * s, meter.activeMs(36 * s))
         assertEquals(120, meter.figures(36 * s).averageHeart)
-        assertEquals(emptyList<Pair<Long, Long?>>(), meter.pauses)
+        assertEquals(emptyList<Pause>(), meter.pauses)
     }
 
     @Test fun anEndInAPauseTakenBackIsStillAPause() {
@@ -189,7 +191,7 @@ class WorkoutMeterTest {
         meter.go(0)
         meter.pause(10 * s)
         meter.end(20 * s)
-        assertEquals(listOf(10 * s to null), meter.pauses)
+        assertEquals(listOf(Pause(10 * s, null, Halt.BY_HAND)), meter.pauses)
         meter.undoEnd()
         assertTrue(meter.paused)
         assertEquals(10 * s, meter.activeMs(30 * s))
@@ -278,6 +280,132 @@ class WorkoutMeterTest {
         assertEquals(140, figures.highestHeart)
         assertEquals(4000, figures.climbed)
         assertEquals(1500, figures.fastest)
+    }
+
+    @Test fun aPauseTheWatchMadeCountsBackAndSoDoesItsEnd() {
+        val meter = meter(WorkoutKind.WALK)
+        meter.steps(0, 0)
+        meter.go(0)
+        val count = meter.walk(0, 60 * s, 0)
+        // Fifteen seconds later it is known: nobody moved since then
+        meter.pause(60 * s, Halt.STILL)
+        assertEquals(60 * s, meter.activeMs(75 * s))
+        assertEquals(Halt.STILL, meter.halt)
+        // On again: the ten steps that told are the workout's
+        meter.walk(100 * s, 105 * s, count)
+        assertEquals(120, meter.figures(105 * s).steps)
+        meter.go(100 * s)
+        assertEquals(130, meter.figures(105 * s).steps)
+        assertEquals(65 * s, meter.activeMs(105 * s))
+        assertEquals(null, meter.halt)
+        assertEquals(listOf(Pause(60 * s, 100 * s, Halt.STILL)), meter.pauses)
+    }
+
+    @Test fun theStepsOfAnAutomaticPauseAreTheDaysOnly() {
+        val meter = meter(WorkoutKind.WALK)
+        meter.steps(0, 0)
+        meter.go(0)
+        val count = meter.walk(0, 60 * s, 0)
+        meter.pause(60 * s, Halt.STILL)
+        // A shuffle at a counter: three steps
+        meter.steps(count + 1, 70 * s)
+        meter.steps(count + 2, 75 * s)
+        meter.steps(count + 3, 80 * s)
+        meter.go(180 * s)
+        assertEquals(120, meter.figures(181 * s).steps)
+        assertEquals(120 * 800L, meter.figures(181 * s).distance)
+        val day = meter.minutes(181 * s, 0)
+        assertEquals(listOf(1000L, 1001L, 1003L), day.map { it.minute })
+        assertEquals(listOf(120 * 800L, 3 * 800L, 0L), day.map { it.distance }, 1)
+        assertEquals(listOf(60, 0, 1), day.map { it.seconds })
+        assertTrue(day[1].energy > 0)
+        // The workout answers for them all: nobody else has to tell which they were
+        assertEquals(listOf(0L to 60 * s, 180 * s to null, 60 * s to 180 * s), meter.stretches)
+    }
+
+    @Test fun aPauseByHandTakesTheWatchsOver() {
+        val meter = meter(WorkoutKind.WALK)
+        meter.go(0)
+        meter.pause(60 * s, Halt.STILL)
+        meter.pause(90 * s, Halt.BY_HAND)
+        assertEquals(Halt.BY_HAND, meter.halt)
+        assertEquals(listOf(Pause(60 * s, 90 * s, Halt.STILL), Pause(90 * s, null, Halt.BY_HAND)), meter.pauses)
+        meter.go(120 * s)
+        assertEquals(70 * s, meter.activeMs(130 * s))
+    }
+
+    @Test fun whatCameAfterAForgottenEndIsNotInIt() {
+        val meter = meter(WorkoutKind.WALK)
+        meter.steps(0, 0)
+        meter.go(0)
+        val count = meter.walk(0, 120 * s, 0)
+        for (second in 1..180) meter.heart(second * s, 100f, 2)
+        meter.walk(190 * s, 210 * s, count)
+        assertEquals(120 * s, meter.cut(120 * s))
+        val figures = meter.figures(240 * s)
+        assertEquals(240, figures.steps)
+        assertEquals(240 * 800L, figures.distance)
+        assertEquals(120 * s, meter.activeMs(240 * s))
+        assertEquals(120, meter.takeBeats().size)
+        assertEquals(emptyList<Pause>(), meter.pauses)
+        // The forty steps after it are the day's
+        assertEquals(40 * 800L, meter.minutes(240 * s, 0).first { it.minute == 1003L }.distance)
+    }
+
+    @Test fun theStepsOfAForgottenRideAreTheDays() {
+        val meter = meter(WorkoutKind.BIKE)
+        meter.steps(0, 0)
+        meter.go(0)
+        meter.walk(0, 240 * s, 0)
+        meter.blind(200 * s)
+        assertEquals(100 * s, meter.cut(100 * s))
+        // Those of the minutes after the one it ended in: no part of the ride, and never told to the day
+        assertEquals(listOf(120, 120), meter.returned.map { it.steps }.take(2))
+        assertEquals(0, meter.figures(300 * s).steps)
+        assertEquals(100 * s, meter.figures(300 * s).wayMs)
+    }
+
+    @Test fun theMinutesThatWaitAreAsTheyStand() {
+        val meter = meter(WorkoutKind.WALK)
+        meter.steps(0, 0)
+        meter.go(0)
+        meter.walk(0, 150 * s, 0)
+        val told = meter.minutes(170 * s, 0, meter.minuteAt(60 * s))
+        val waiting = meter.waiting(170 * s, meter.minuteAt(60 * s))
+        assertEquals(170, (told + waiting).sumOf { it.seconds })
+        assertEquals(300 * 800L, (told + waiting).sumOf { it.distance })
+        assertEquals(waiting, meter.minutes(170 * s, meter.minuteAt(60 * s)))
+        assertEquals(emptyList<Any>(), meter.waiting(170 * s, Long.MAX_VALUE))
+    }
+
+    @Test fun aForgottenEndLiesInThePauseBeforeIt() {
+        val meter = meter(WorkoutKind.WALK)
+        meter.go(0)
+        meter.pause(60 * s, Halt.STILL)
+        meter.pause(300 * s, Halt.OFF_WRIST)
+        assertEquals(60 * s, meter.cut(300 * s))
+        assertEquals(60 * s, meter.activeMs(4000 * s))
+        assertEquals(emptyList<Pause>(), meter.pauses)
+    }
+
+    @Test fun withoutGpsARideKeepsItsWayAndItsSpeed() {
+        val meter = meter(WorkoutKind.BIKE)
+        meter.go(0)
+        for (second in 0..100) meter.fix(fix(second * s, second * 5.0, 5f))
+        meter.blind(100 * s)
+        val figures = meter.figures(400 * s)
+        assertEquals(Signal.OFF, figures.gps)
+        assertEquals(500_000, figures.distance)
+        assertEquals(100 * s, figures.wayMs)
+        assertEquals(5000, figures.average(400 * s))
+        // On foot the steps go on with the way: nothing ends with the positions
+        val walk = meter(WorkoutKind.WALK)
+        walk.steps(0, 0)
+        walk.go(0)
+        walk.blind(10 * s)
+        walk.walk(0, 60 * s, 0)
+        assertEquals(null, walk.figures(61 * s).wayMs)
+        assertEquals(120 * 800L, walk.figures(61 * s).distance)
     }
 
     private fun assertEquals(expected: Long, actual: Long, give: Long) = assertTrue("$actual is not $expected ± $give", actual in expected - give..expected + give)

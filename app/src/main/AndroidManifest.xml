@@ -123,6 +123,17 @@
             android:noHistory="true"
             android:taskAffinity="" />
 
+        <!-- What the workout under way asks or says on the whole screen (design SPEC §4.6): over whatever is there, as
+             the congratulations. -->
+        <activity
+            android:name=".congrats.WorkoutMessageActivity"
+            android:directBootAware="false"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:noHistory="true"
+            android:taskAffinity="" />
+
         <!-- The move reminder's alarm, at ten to every hour (design SPEC §3.4a). It does nothing before the watch
              was unlocked: what it decides by lies in the user's storage. -->
         <receiver

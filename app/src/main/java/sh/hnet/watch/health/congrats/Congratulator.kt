@@ -44,7 +44,9 @@ data class CongratsGoals(val steps: Int, val energyKcal: Int, val hours: Int) {
  *
  * The move reminder and its hour's "Godzina zaliczona" are said here too, on the whole screen only (owner, 22 Dec
  * 2026: not important enough for the list): with the screen off a short stir, and the moment when the watch is next
- * looked at – while its hour lasts. Nothing of what is told is logged.
+ * looked at – while its hour lasts. And so is what the workout under way has to say – a question whether it still
+ * goes on, a battery that has run low –, for as long as [sh.hnet.watch.health.workout.Workouts] has it to say
+ * ([WorkoutMessageActivity]). Nothing of what is told is logged.
  */
 class Congratulator(private val app: HealthApplication) {
     private val context: Context = app
@@ -60,7 +62,14 @@ class Congratulator(private val app: HealthApplication) {
 
     private var waiting: Waiting? = null
     private var hour: Hour? = null
+
+    /** The workout under way has something to say that nobody has seen, or answered. */
+    private var ofWorkout = false
     private var listening = false
+
+    /** The moments are on the screen ([CongratsActivity]): they go by themselves, and what waits for an answer comes after them. */
+    @Volatile
+    private var momentsOn = false
 
     /** The screen came on, or the watch was unlocked: someone looks. Listened for only while something waits. */
     private val looked = object : BroadcastReceiver() {
@@ -123,8 +132,32 @@ class Congratulator(private val app: HealthApplication) {
     @Synchronized
     fun hourOver() {
         hour = null
-        if (waiting == null) deafen()
+        deafen()
     }
+
+    /** The workout under way has something to say: now, or when the watch is next looked at, with a stir either way (design SPEC §4.6). */
+    fun ofWorkout() {
+        Stir.once(context)
+        if (onScreen() && !momentsOn) showOfWorkout() else ofWorkoutWaits()
+    }
+
+    fun momentsCome() {
+        momentsOn = true
+    }
+
+    fun momentsGone() {
+        momentsOn = false
+        if (onScreen()) askOfWorkout()
+    }
+
+    /** What the workout has to say wasn't seen, or not answered: it is said again when the watch is next looked at, if it is still so then. */
+    @Synchronized
+    fun ofWorkoutWaits() {
+        ofWorkout = true
+        listen()
+    }
+
+    private fun showOfWorkout() = context.startActivity(Intent(context, WorkoutMessageActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
     private suspend fun showWaiting() {
         // Off again, or locked: it goes on waiting
@@ -136,7 +169,13 @@ class Congratulator(private val app: HealthApplication) {
         // Reached too long ago to be news: the card on the list says it. An hour that is over has nothing to say
         val seen = goals?.takeIf { SystemClock.elapsedRealtime() - it.since <= WAIT_MS }
         val current = said?.takeIf { System.currentTimeMillis() < it.until }
-        if (seen != null || current != null) show(seen?.moments.orEmpty(), seen?.goals, seen?.at ?: 0, current, quiet = false)
+        if (seen != null || current != null) show(seen?.moments.orEmpty(), seen?.goals, seen?.at ?: 0, current, quiet = false) else askOfWorkout()
+    }
+
+    /** What the workout has to say, if it waits to be said and still is so. */
+    private fun askOfWorkout() {
+        val asks = synchronized(this) { ofWorkout.also { ofWorkout = false; deafen() } }
+        if (asks && app.workouts.let { it != null && (it.question.value != null || it.lowBattery.value != null) }) showOfWorkout()
     }
 
     /** The goals' moments that wait, waiting no more. */
@@ -144,7 +183,7 @@ class Congratulator(private val app: HealthApplication) {
     private fun takeGoals(): Waiting? {
         val taken = waiting
         waiting = null
-        if (hour == null) deafen()
+        deafen()
         return taken
     }
 
@@ -156,8 +195,9 @@ class Congratulator(private val app: HealthApplication) {
         listening = true
     }
 
+    /** Nothing waits any more: nobody has to look. */
     private fun deafen() {
-        if (!listening) return
+        if (!listening || waiting != null || hour != null || ofWorkout) return
         context.unregisterReceiver(looked)
         listening = false
     }

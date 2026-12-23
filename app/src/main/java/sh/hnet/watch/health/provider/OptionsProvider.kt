@@ -9,6 +9,7 @@ import androidx.core.net.toUri
 import kotlinx.coroutines.runBlocking
 import sh.hnet.watch.health.HealthApplication
 import sh.hnet.watch.health.profile.AUTO_CALIBRATION_KEY
+import sh.hnet.watch.health.profile.AUTO_PAUSE_KEY
 import sh.hnet.watch.health.profile.CONGRATULATIONS_KEY
 import sh.hnet.watch.health.profile.HEART_INTERVAL_KEY
 import sh.hnet.watch.health.profile.MOVE_REMINDER_KEY
@@ -23,7 +24,7 @@ import sh.hnet.watch.health.profile.Sex
  *
  * - [METHOD_GET]: every option, a [Bundle] each in [EXTRA_OPTIONS] with its [KEY] and its value – a [NUMBER] (0: not
  *   said; for the heart rate's interval: never), the [STRING] of the biological sex with the [STRINGS] it may be, the [BOOL] of the automatic calibration,
- *   of the congratulations, of the move reminder and of the quiet nights;
+ *   of the congratulations, of the move reminder, of the quiet nights and of the workouts' automatic pause;
  * - [METHOD_SET]: the option named by the argument takes the value in the extras, if it is one it takes;
  * - [METHOD_WATCH]: what tells that an option changed – [URI], which the bridge follows anyway.
  *
@@ -76,6 +77,10 @@ class OptionsProvider : ContentProvider() {
                     putString(KEY, HEART_INTERVAL_KEY)
                     putLong(NUMBER, values.heartInterval.toLong())
                 }
+                options += Bundle().apply {
+                    putString(KEY, AUTO_PAUSE_KEY)
+                    putBoolean(BOOL, values.autoPause)
+                }
                 Bundle().apply { putParcelableArrayList(EXTRA_OPTIONS, options) }
             }
             METHOD_SET -> {
@@ -103,6 +108,12 @@ class OptionsProvider : ContentProvider() {
                         }
                         QUIET_NIGHTS_KEY -> if (extras.containsKey(BOOL)) {
                             profile.setQuietNights(extras.getBoolean(BOOL))
+                            true
+                        } else {
+                            false
+                        }
+                        AUTO_PAUSE_KEY -> if (extras.containsKey(BOOL)) {
+                            profile.setAutoPause(extras.getBoolean(BOOL))
                             true
                         } else {
                             false

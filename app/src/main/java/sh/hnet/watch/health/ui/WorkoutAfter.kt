@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.colorResource
@@ -35,6 +36,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
+import androidx.wear.compose.foundation.lazy.TransformingLazyColumnItemScope
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.material3.AlertDialog
 import androidx.wear.compose.material3.AlertDialogDefaults
@@ -47,6 +49,7 @@ import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.SurfaceTransformation
 import androidx.wear.compose.material3.Text
+import androidx.wear.compose.material3.lazy.TransformationSpec
 import androidx.wear.compose.material3.lazy.rememberTransformationSpec
 import androidx.wear.compose.material3.lazy.transformedHeight
 import java.time.Instant
@@ -113,7 +116,7 @@ fun SummaryScreen(app: HealthApplication, store: HealthApplication.Store, id: Lo
         ) { padding ->
             TransformingLazyColumn(state = state, contentPadding = padding) {
                 item(key = "title") {
-                    Column(Modifier.fillMaxWidth().transformedHeight(this, spec).animateItem(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(Modifier.plain(this, spec).animateItem(), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(name, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
                         Text(start, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -138,11 +141,11 @@ fun SummaryScreen(app: HealthApplication, store: HealthApplication.Store, id: Lo
                 }
                 if (shown.route.isNotEmpty()) {
                     item(key = "route") {
-                        Box(Modifier.fillMaxWidth().transformedHeight(this, spec).animateItem(), contentAlignment = Alignment.Center) { RouteShape(shown.route) }
+                        Box(Modifier.plain(this, spec).animateItem(), contentAlignment = Alignment.Center) { RouteShape(shown.route) }
                     }
                 }
                 item(key = "time") {
-                    Column(Modifier.fillMaxWidth().transformedHeight(this, spec).animateItem(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(Modifier.plain(this, spec).animateItem(), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(Format.clock(workout.active), style = MaterialTheme.typography.numeralSmall, maxLines = 1)
                         if (kind.hasDistance && workout.distance > 0) Text(Format.way(workout.distance, locale), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -156,7 +159,7 @@ fun SummaryScreen(app: HealthApplication, store: HealthApplication.Store, id: Lo
                     }
                     if (row == Row.HEART && shown.heart.size > 1) {
                         item(key = "chart") {
-                            Box(Modifier.fillMaxWidth().transformedHeight(this, spec).animateItem()) {
+                            Box(Modifier.plain(this, spec).animateItem()) {
                                 HrDots(
                                     dots = shown.heart.map { Dot(it.at, it.value) },
                                     color = colorResource(R.color.health_heart),
@@ -201,6 +204,10 @@ fun SummaryScreen(app: HealthApplication, store: HealthApplication.Store, id: Lo
         onDeleted?.invoke()
     }
 }
+
+/** What stands in the list without a surface of its own leaves it at the edges as the rows do, instead of being covered by them. */
+private fun Modifier.plain(scope: TransformingLazyColumnItemScope, spec: TransformationSpec): Modifier =
+    fillMaxWidth().transformedHeight(scope, spec).graphicsLayer { with(scope) { with(spec) { applyContainerTransformation(scrollProgress) } } }
 
 /** For how many seconds the ended workout [session] can still be gone on with; null when it can't. */
 @Composable
@@ -250,7 +257,9 @@ private enum class Row {
     @Composable
     fun value(kind: WorkoutKind, workout: Workout, locale: Locale): String = when (this) {
         PACE -> {
-            val average = if (workout.active > 0) (workout.distance * 1000 / workout.active).toInt() else 0
+            // Where GPS was turned off for the battery, that of the time with it
+            val time = workout.measured ?: workout.active
+            val average = if (time > 0) (workout.distance * 1000 / time).toInt() else 0
             fun said(speed: Int): String? = if (kind.bySpeed) Format.together(Format.speedParts(speed, locale).let { "${it.first} ${it.second}" }) else Format.pace(speed, locale)
             val best = workout.fastest.takeIf { it > average }?.let { said(it) }
             val mean = said(average)

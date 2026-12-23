@@ -84,8 +84,8 @@ class HealthApplication : Application() {
 
     private val power by lazy { getSystemService(PowerManager::class.java) }
 
-    /** Whether the watch is on a wrist: nobody is reminded to move by a watch on a table. */
-    private val wrist by lazy { Wrist(this) }
+    /** Whether the watch is on a wrist: nobody is reminded to move by a watch on a table, and no workout goes on there. */
+    val wrist by lazy { Wrist(this) }
 
     /** The move reminder: there once the storage is open. */
     @Volatile
@@ -128,8 +128,8 @@ class HealthApplication : Application() {
         enum class Which { STEPS, HOURS, ENERGY }
     }
 
-    /** A workout's part of the minutes it ran in, for the day; [done] hears whether it was written. */
-    private class OfWorkout(val minutes: List<WorkoutMinute>, val done: CompletableDeferred<Boolean>) : Work
+    /** A workout's part of the minutes it ran in, for the day, and [steps] that turned out not to be its own; [done] hears whether it was written. */
+    private class OfWorkout(val minutes: List<WorkoutMinute>, val steps: List<MinuteSteps>, val done: CompletableDeferred<Boolean>) : Work
 
     /** The counter has handed over what it held: whoever waited for that ([settle]) hears it once those steps are written. */
     private class Handed(val waiting: List<Waiter>) : Work
@@ -270,11 +270,12 @@ class HealthApplication : Application() {
 
     /**
      * Writes a workout's part of the minutes it ran in into their day ([Recorder.minute]): done by the job that
-     * writes the steps, in its turn. False if it couldn't be done.
+     * writes the steps, in its turn, together with [steps] of the day that were taken for the workout's. False if it
+     * couldn't be done.
      */
-    suspend fun writeWorkout(minutes: List<WorkoutMinute>): Boolean {
+    suspend fun writeWorkout(minutes: List<WorkoutMinute>, steps: List<MinuteSteps> = emptyList()): Boolean {
         val done = CompletableDeferred<Boolean>()
-        work.trySend(OfWorkout(minutes, done))
+        work.trySend(OfWorkout(minutes, steps, done))
         hurry.trySend(Unit)
         return done.await()
     }
@@ -347,7 +348,7 @@ class HealthApplication : Application() {
                 is Handed -> asked.waiting.forEach { it.done.complete(Unit) }
                 is OfWorkout -> asked.done.complete(
                     try {
-                        written(store, dao, emptyList(), emptyList(), asked.minutes.filter { it.minute > forgottenMinute }, null)
+                        written(store, dao, asked.steps.filter { it.minute > forgottenMinute }, emptyList(), asked.minutes.filter { it.minute > forgottenMinute }, null)
                         true
                     } catch (e: CancellationException) {
                         throw e

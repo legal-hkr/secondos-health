@@ -166,4 +166,20 @@
     <string name="unit_min_per_km" translatable="false">min/km</string>
     <string name="unit_min_per_mi" translatable="false">min/mi</string>
     <string name="notif_workout_title" translatable="false">%1$s – %2$s</string>
+
+    <!-- Trening: its states and its settings (design revisions 5 and 6) -->
+    <string name="title_continue_workout">Continue the workout?</string>
+    <string name="title_resume_workout">Resume the workout?</string>
+    <string name="label_calm_hr_for">Calm heart rate for %d\u00A0min</string>
+    <string name="label_no_movement_for">No movement for %d\u00A0min</string>
+    <string name="label_paused_for">Paused for %d\u00A0min</string>
+    <string name="cd_continue">Continue</string>
+    <string name="notif_workout_ended">Workout ended</string>
+    <string name="label_autopause">Auto-paused</string>
+    <string name="label_watch_off">Watch off</string>
+    <string name="label_battery_level">Battery: %d%%</string>
+    <string name="msg_gps_off_low_battery">GPS off. Distance counted from steps.</string>
+    <string name="msg_gps_off_no_steps">GPS off. Distance and speed are no longer measured.</string>
+    <string name="label_auto_pause">Auto-pause</string>
+    <string name="summary_auto_pause_kinds">Walk, run, hike, bike</string>
 </resources>

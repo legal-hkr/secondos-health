@@ -162,4 +162,20 @@
     <string name="notif_workout_heart">Tętno: %s</string>
     <string name="notif_workout_distance">Dystans: %s</string>
     <string name="notif_workout_heart_distance">%1$s, dystans: %2$s</string>
+
+    <!-- Trening: its states and its settings (design revisions 5 and 6) -->
+    <string name="title_continue_workout">Kontynuować trening?</string>
+    <string name="title_resume_workout">Wznowić trening?</string>
+    <string name="label_calm_hr_for">Spokojne tętno od %d\u00A0min</string>
+    <string name="label_no_movement_for">Brak ruchu od %d\u00A0min</string>
+    <string name="label_paused_for">Wstrzymany od %d\u00A0min</string>
+    <string name="cd_continue">Kontynuuj</string>
+    <string name="notif_workout_ended">Zakończono trening</string>
+    <string name="label_autopause">Autopauza</string>
+    <string name="label_watch_off">Zegarek zdjęty</string>
+    <string name="label_battery_level">Bateria: %d%%</string>
+    <string name="msg_gps_off_low_battery">GPS wyłączony. Dystans liczony z kroków.</string>
+    <string name="msg_gps_off_no_steps">GPS wyłączony. Dystans i prędkość nie są już liczone.</string>
+    <string name="label_auto_pause">Automatyczna pauza</string>
+    <string name="summary_auto_pause_kinds">Marsz, bieg, wędrówka, rower</string>
 </resources>

@@ -61,6 +61,9 @@ sealed interface WorkoutRoute {
     /** What the workout [id] came to; [kept]: opened from the history, where it can be deleted. */
     data class Summary(val id: Long, val kept: Boolean) : WorkoutRoute
     data object History : WorkoutRoute
+
+    /** Trening's own settings. */
+    data object Settings : WorkoutRoute
 }
 
 /** Trening's back stack, which follows the workout: kept while the activity is recreated for a configuration change. */
@@ -78,7 +81,10 @@ class WorkoutNavigation : ViewModel() {
             Phase.RUNNING, Phase.PAUSED -> show(WorkoutRoute.During)
             Phase.ENDED -> show(WorkoutRoute.Kinds, WorkoutRoute.Summary(session.id, kept = false))
             // Written down for good, or never begun: what else is open stays
-            null -> if (backStack.isEmpty() || backStack.last() == WorkoutRoute.Countdown || backStack.last() == WorkoutRoute.During) show(WorkoutRoute.Kinds)
+            null -> when {
+                backStack.isEmpty() || backStack.last() == WorkoutRoute.During -> show(WorkoutRoute.Kinds)
+                backStack.last() == WorkoutRoute.Countdown -> if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) else show(WorkoutRoute.Kinds)
+            }
         }
     }
 
