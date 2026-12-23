@@ -25,6 +25,11 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- The short stir of the move reminder and of its hour's "Godzina zaliczona", which have no notification -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- What is being played, for the page beside a workout: Android lets an app see other apps' media sessions, and
+         press their buttons, by this permission. The system's apps only: signed with the platform key, this one is. -->
+    <uses-permission
+        android:name="android.permission.MEDIA_CONTENT_CONTROL"
+        tools:ignore="ProtectedPermissions" />
     <!-- The notification of a goal reached while the screen was off (design SPEC §3.4). A permission only from
          Android 13 on; the watch's Android 11 knows none for it. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -46,6 +51,15 @@
     <!-- Persistent: the step counter counts only while someone listens, so this process listens from the watch's
          start. Direct boot aware: on a watch with a PIN that is before the first unlock – steps are held in memory
          until the storage opens, nothing of them is written where it is readable before. -->
+    <queries>
+        <!-- The name of a player installed on the watch, over what it plays beside a workout: without this Android
+             hides the apps a person installed from this one -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
     <application
         android:name=".HealthApplication"
         android:allowBackup="false"

@@ -125,10 +125,8 @@ fun WorkoutNav(navigation: WorkoutNavigation, app: HealthApplication, onFinish: 
                 }
                 entry<WorkoutRoute.Countdown> { route -> Lasting(session, { it.phase == Phase.COUNTDOWN }) { CountdownScreen(it, onCancel = { leave(route) }) } }
                 entry<WorkoutRoute.During> {
-                    First(onFinish) {
-                        Lasting(session, { it.phase == Phase.RUNNING || it.phase == Phase.PAUSED }) {
-                            WorkoutScreen(it, HeartZones.greatest(profile[ProfileNumber.BIRTH_YEAR].takeIf { year -> year > 0 }?.let { year -> Year.now().value - year }), workouts)
-                        }
+                    Lasting(session, { it.phase == Phase.RUNNING || it.phase == Phase.PAUSED }) {
+                        WorkoutScreen(it, HeartZones.greatest(profile[ProfileNumber.BIRTH_YEAR].takeIf { year -> year > 0 }?.let { year -> Year.now().value - year }), workouts, onFinish)
                     }
                 }
                 entry<WorkoutRoute.Summary> { route ->

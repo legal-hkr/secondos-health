@@ -44,8 +44,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.wear.compose.foundation.CurvedTextStyle
+import androidx.wear.compose.foundation.pager.PagerState
 import androidx.wear.compose.foundation.pager.VerticalPager
 import androidx.wear.compose.foundation.pager.rememberPagerState
 import androidx.wear.compose.material3.AnimatedPage
@@ -69,6 +71,7 @@ import java.util.Locale
 import kotlinx.coroutines.delay
 import sh.hnet.watch.health.R
 import sh.hnet.watch.health.data.Energy
+import sh.hnet.watch.health.media.Playback
 import sh.hnet.watch.health.workout.Figure
 import sh.hnet.watch.health.workout.Figures
 import sh.hnet.watch.health.workout.Halt
@@ -132,17 +135,23 @@ private fun pages(session: Session): List<Page> = when {
 /** The page a workout opens on: the one under the controls. */
 private const val FIRST = 1
 
+/** Side by side: the workout's pages, and the music. */
+private const val SIDES = 2
+private const val SIDE_MUSIC = 1
+
 /**
  * The workout under way (design SPEC §4.2, boards HK08, HK09): pages turned with the crown – above the first one the
  * controls, then the kind's values – a strength training's sets –, the heart rate with its zone, and what else the
  * kind measures. [greatest]: the greatest heart rate the zones are parts of; null while the profile has no year of
- * birth. On the always-on screen the page that was open stays, in its plain look ([Dimmed]).
+ * birth. Beside them, a swipe to the left away, the music ([MusicPage]). On the always-on screen the workout's page
+ * that was open stays, in its plain look ([Dimmed]) – also from the music (owner's D174). [onFinish]: Trening is
+ * closed, the workout runs on.
  */
 @Composable
-fun WorkoutScreen(session: Session, greatest: Int?, workouts: Workouts) {
-    val kind = session.kind
+fun WorkoutScreen(session: Session, greatest: Int?, workouts: Workouts, onFinish: () -> Unit) {
     val pages = pages(session)
     val pager = rememberPagerState(initialPage = FIRST, pageCount = { pages.size })
+    val sides = rememberPagerState(pageCount = { SIDES })
     val time = rememberTime(session)
     val zone = greatest?.let { HeartZones.of(session.figures.heart, it) }
     val dimmed = rememberDimmed()
@@ -150,11 +159,29 @@ fun WorkoutScreen(session: Session, greatest: Int?, workouts: Workouts) {
         workouts.dimmed(dimmed)
         onStopOrDispose { workouts.dimmed(false) }
     }
+    val context = LocalContext.current
+    val playback = remember { Playback(context.applicationContext) }
+    val music by playback.music.collectAsStateWithLifecycle()
+    LifecycleStartEffect(playback, dimmed) {
+        // What is played is of no use to the always-on screen
+        if (!dimmed) playback.follow()
+        onStopOrDispose { playback.leave() }
+    }
     if (dimmed) {
         // The controls are nothing to look at: the first page in their place
         Dimmed(session, time, pages[pager.currentPage].takeIf { it != Page.CONTROLS } ?: pages[FIRST], zone)
         return
     }
+    SidePages(sides, onFinish) { side ->
+        // Nothing of it until the sessions were looked at: "nothing is playing" would flash before what is
+        if (side == SIDE_MUSIC) music?.let { MusicPage(playback, it.playback) } else WorkoutPages(session, time, pages, pager, zone, workouts)
+    }
+}
+
+/** The workout's own pages, one above the other. */
+@Composable
+private fun WorkoutPages(session: Session, time: Long, pages: List<Page>, pager: PagerState, zone: Int?, workouts: Workouts) {
+    val kind = session.kind
     // Read as state in the time text: the scaffold that draws it doesn't follow a value the lambda was made with
     val halt by rememberUpdatedState(session.halt)
     VerticalPagerScaffold(pagerState = pager) {

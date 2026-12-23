@@ -226,4 +226,14 @@
         <item quantity="many">%d serii</item>
         <item quantity="other">%d serii</item>
     </plurals>
+
+    <!-- The music beside a workout: the launcher's words for the same (watch link), and what stands there while nothing is played -->
+    <string name="label_nothing_playing">Nic nie jest odtwarzane</string>
+    <string name="label_from_phone">Z telefonu</string>
+    <string name="phone_not_connected">Telefon – brak połączenia</string>
+    <string name="playback_previous">Poprzedni</string>
+    <string name="playback_play">Odtwórz</string>
+    <string name="playback_pause">Wstrzymaj</string>
+    <string name="playback_next">Następny</string>
+    <string name="playback_volume">Głośność telefonu</string>
 </resources>

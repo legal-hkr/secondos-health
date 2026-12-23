@@ -226,4 +226,15 @@
         <item quantity="one">%d set</item>
         <item quantity="other">%d sets</item>
     </plurals>
+
+    <!-- The music beside a workout: the launcher's words for the same (watch link), and what stands there while nothing is played -->
+    <string name="label_nothing_playing">Nothing is playing</string>
+    <string name="label_from_phone">From the phone</string>
+    <string name="phone_not_connected">Phone – not connected</string>
+    <string name="playback_time" translatable="false">%1$s / %2$s</string>
+    <string name="playback_previous">Previous</string>
+    <string name="playback_play">Play</string>
+    <string name="playback_pause">Pause</string>
+    <string name="playback_next">Next</string>
+    <string name="playback_volume">Phone volume</string>
 </resources>
