@@ -17,7 +17,6 @@ import androidx.wear.protolayout.layout.column
 import androidx.wear.protolayout.layout.imageResource
 import androidx.wear.protolayout.layout.row
 import androidx.wear.protolayout.layout.spacer
-import androidx.wear.protolayout.material3.ColorScheme
 import androidx.wear.protolayout.material3.MaterialScope
 import androidx.wear.protolayout.material3.ProgressIndicatorColors
 import androidx.wear.protolayout.material3.Typography
@@ -39,10 +38,13 @@ import androidx.wear.tiles.Material3TileService
 import androidx.wear.tiles.RequestBuilders.TileRequest
 import androidx.wear.tiles.TileBuilders.Tile
 import androidx.wear.tiles.tile
+import androidx.wear.tiles.timeInterval
 import androidx.wear.tiles.timeline
 import androidx.wear.tiles.timelineEntry
+import java.time.LocalDate
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -73,7 +75,9 @@ class DayTile : Material3TileService(allowDynamicTheme = false, defaultColorSche
         app.settle()
         val moment = Moment.now()
         val layout = dial(today(store, moment.day, moment.zone).first())
-        return tile(timeline(timelineEntry(layout)), freshness = FRESH, resourcesVersion = PICTURES)
+        // True until the day ends: at midnight nothing, rather than yesterday's steps (tiles SPEC §3)
+        val end = LocalDate.ofEpochDay(moment.day).plusDays(1).atStartOfDay(moment.zone).toEpochSecond().seconds
+        return tile(timeline(timelineEntry(layout, timeInterval(Duration.ZERO, end))), freshness = FRESH, resourcesVersion = PICTURES)
     }
 
     private fun MaterialScope.dial(today: Today): LayoutElement {
@@ -192,12 +196,3 @@ class DayTile : Material3TileService(allowDynamicTheme = false, defaultColorSche
         const val LONG_STEPS = 7
     }
 }
-
-/** What the dial takes of the app's monochrome scheme (ui/Theme.kt). */
-private val MONOCHROME = ColorScheme(
-    primaryContainer = 0xFF474747.argb,
-    onPrimaryContainer = 0xFFE2E2E2.argb,
-    surfaceContainerHigh = 0xFF393939.argb,
-    onSurface = 0xFFE8E8E8.argb,
-    onSurfaceVariant = 0xFFC1C1C1.argb,
-)
