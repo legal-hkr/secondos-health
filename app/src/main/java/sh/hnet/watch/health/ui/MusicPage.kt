@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.input.rotary.onRotaryScrollEvent
 import androidx.compose.ui.layout.ContentScale
@@ -215,7 +216,14 @@ private fun BoxScope.Progress(part: Float) {
 @Composable
 private fun Cover(cover: Bitmap) {
     val image = remember(cover) { BitmapPainter(cover.asImageBitmap()) }
-    Image(CardDefaults.containerPainter(image = image, contentScale = ContentScale.Crop), contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
+    Image(CardDefaults.containerPainter(image = image, contentScale = ContentScale.Crop), contentDescription = null, modifier = Modifier.fillMaxSize().blackRim(), contentScale = ContentScale.FillBounds)
+}
+
+/** The cover's edge, left black: the progress arc is as smooth as its edge is thin, and a bright cover shone through it there (owner, 24 Dec 2026). */
+private fun Modifier.blackRim(): Modifier = drawWithContent {
+    drawContent()
+    // Half of the line lies outside the circle
+    drawCircle(Color.Black, style = Stroke(COVER_RIM.toPx() * 2))
 }
 
 /** Play or pause, as the launcher's playback screen has it: Wear M3's toggle, a circle while playing and the theme's medium shape while paused; while the playback starts up, the indeterminate indicator in place of the icon. */
@@ -288,6 +296,8 @@ private val TEXT_MARGIN = 28.dp
 /** A notch's worth of the crown's turn, as the launcher's playback screen has it. */
 private const val ROTARY_STEP_PX = 48f
 private const val VOLUME_SHOWN_MS = 2_000L
+
+private val COVER_RIM = 1.dp
 
 // Wear measures angles from three o'clock: 28° and 332° from the top
 private const val PROGRESS_START = 270f + 28f
