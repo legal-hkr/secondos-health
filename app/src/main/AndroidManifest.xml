@@ -131,7 +131,7 @@
             android:name=".tile.DayTile"
             android:directBootAware="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher"
+            android:icon="@drawable/ic_tile_day"
             android:label="@string/app_health"
             android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
             <intent-filter>
