@@ -151,6 +151,15 @@ class RecorderTest {
         assertEquals(956_805L, Recorder.keptFrom(1_000_005))
     }
 
+    @Test
+    fun `what is old goes only when there are newer days enough (review)`() {
+        // Worn every day: by the clock
+        assertEquals(956_790L, Recorder.forgetBefore(956_790, firstOfKeptDays = 957_600))
+        // The clock set months ahead, or the watch not worn for as long: the last days there are stay
+        assertEquals(956_160L, Recorder.forgetBefore(1_100_000, firstOfKeptDays = 956_160))
+        assertEquals(null, Recorder.forgetBefore(1_100_000, firstOfKeptDays = null))
+    }
+
     @Test fun theStepLengthStartsFromTheHeight() {
         // The rule of thumb: 0.415 of the height, 0.413 for a woman
         assertEquals(768, Stride.fromHeight(185, female = false))

@@ -1,6 +1,7 @@
 package sh.hnet.watch.health.ui
 
 import android.os.SystemClock
+import android.util.Log
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -58,6 +59,7 @@ import java.time.ZoneId
 import java.time.temporal.TemporalAdjusters
 import java.time.temporal.WeekFields
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -110,6 +112,7 @@ fun SummaryScreen(app: HealthApplication, store: HealthApplication.Store, id: Lo
     val exercises = Plan.of(workout.plan) is Plan.Counted
     var asking by remember { mutableStateOf(false) }
     var deleted by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
     val state = rememberTransformingLazyColumnState()
     val spec = rememberTransformationSpec()
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -204,8 +207,16 @@ fun SummaryScreen(app: HealthApplication, store: HealthApplication.Store, id: Lo
                 onClick = {
                     asking = false
                     scope.launch {
-                        store.database.workouts().delete(id)
-                        deleted = true
+                        try {
+                            store.database.workouts().delete(id)
+                            deleted = true
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            // No room left, for one (review: it ended the app)
+                            Log.w("Health", "Workout not deleted: ${e.javaClass.simpleName}")
+                            failed = true
+                        }
                     }
                 },
                 colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
@@ -217,6 +228,7 @@ fun SummaryScreen(app: HealthApplication, store: HealthApplication.Store, id: Lo
         deleted = false
         onDeleted?.invoke()
     }
+    FailureSign(failed) { failed = false }
 }
 
 /** What stands in the list without a surface of its own leaves it at the edges as the rows do, instead of being covered by them. */

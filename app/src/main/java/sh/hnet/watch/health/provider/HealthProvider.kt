@@ -202,7 +202,7 @@ class HealthProvider : ContentProvider() {
 
     /**
      * `dumpsys activity provider sh.hnet.watch.health/.provider.HealthProvider [--values]`: how the counting stands,
-     * for whoever tests the watch on its cradle – the app has no screen of its own yet. What was measured is told
+     * for whoever tests the watch on its cradle. What was measured is told
      * only when asked for with `--values`: a bug report runs the plain form on every provider. On demand only:
      * nothing of it is logged.
      */

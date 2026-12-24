@@ -716,8 +716,9 @@ class Workouts(private val app: HealthApplication, private val store: HealthAppl
         private fun steer(now: Long) {
             val halt = meter.halt
             // A pause is not worth the battery GPS takes for longer than a while (owner's D165)
-            val positions = kind.gps && !blind && (haltedAt.let { it == null || now - it < GPS_IN_PAUSE_MS } || now < lookUntil)
-            sensors.positions(positions)
+            sensors.positions(kind.gps && !blind && sensors.locationOn && (haltedAt.let { it == null || now - it < GPS_IN_PAUSE_MS } || now < lookUntil))
+            // Asked for in vain – Location off in Settings, not allowed –, they keep nobody awake (review: the watch didn't sleep for the whole workout)
+            val positions = sensors.positioning
             sensors.lookOut(halt == Halt.STILL && !positions)
             // Positions reach only a watch that is awake
             val positioned = positions && (halt == null || halt == Halt.STILL)
@@ -965,8 +966,11 @@ class Workouts(private val app: HealthApplication, private val store: HealthAppl
 
     fun dump(writer: PrintWriter, numbers: Boolean) {
         val session = current.value
-        writer.println("Workout: ${session?.phase?.name?.lowercase() ?: "none"}${if (session != null) ", ${session.kind.key}, positions ${session.figures.gps.name.lowercase()}, heart rate ${session.figures.heartSignal.name.lowercase()}" else ""}${session?.halt?.let { ", paused: ${it.name.lowercase()}" } ?: ""}${asked.value?.let { ", asked: ${it.why.name.lowercase()}" } ?: ""}${if (dimmed) ", on the always-on screen" else ""}")
-        if (numbers && session != null) writer.println("Workout: ${session.time(SystemClock.elapsedRealtime()) / SECOND_MS} s, ${session.figures}")
+        // Which workout it is, and why it stands still, is for whoever asks for it: a bug report gets the plain form (review)
+        writer.println("Workout: ${session?.phase?.name?.lowercase() ?: "none"}")
+        if (!numbers || session == null) return
+        writer.println("Workout: ${session.kind.key}, positions ${session.figures.gps.name.lowercase()}, heart rate ${session.figures.heartSignal.name.lowercase()}${session.halt?.let { ", paused: ${it.name.lowercase()}" } ?: ""}${asked.value?.let { ", asked: ${it.why.name.lowercase()}" } ?: ""}${if (dimmed) ", on the always-on screen" else ""}")
+        writer.println("Workout: ${session.time(SystemClock.elapsedRealtime()) / SECOND_MS} s, ${session.figures}")
     }
 
     companion object {

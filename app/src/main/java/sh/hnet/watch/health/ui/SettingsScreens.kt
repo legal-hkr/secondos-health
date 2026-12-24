@@ -14,8 +14,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.wear.compose.material3.AlertDialog
 import androidx.wear.compose.material3.AlertDialogDefaults
-import androidx.wear.compose.material3.ConfirmationDialog
-import androidx.wear.compose.material3.ConfirmationDialogDefaults
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.IconButtonDefaults
 import androidx.wear.compose.material3.MaterialTheme
@@ -134,10 +132,7 @@ fun SettingsScreen(app: HealthApplication, store: HealthApplication.Store, sendi
         forgotten = false
         onForgotten()
     }
-    // It couldn't be deleted: the sign of something gone wrong, no words (there is nothing the user could do about it)
-    ConfirmationDialog(visible = failed, onDismissRequest = { failed = false }, text = null, colors = ConfirmationDialogDefaults.failureColors()) {
-        ConfirmationDialogDefaults.GenericFailureIcon()
-    }
+    FailureSign(failed) { failed = false }
 }
 
 /** The height and the weight for the profile's row, as far as they were said: both, one of them, or null for neither. */

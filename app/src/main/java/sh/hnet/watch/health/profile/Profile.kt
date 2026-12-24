@@ -96,7 +96,7 @@ const val HEART_INTERVAL_KEY = "health_heart_interval"
 /** Whether a workout on foot or on a bicycle pauses by itself while nothing moves (design SPEC §4.3; owner's D170: one switch for all of them). On unless turned off. */
 const val AUTO_PAUSE_KEY = "health_auto_pause"
 
-/** Where the step length in use comes from (SPEC §3.5: "Ze wzrostu", "Z GPS: 12 gru", "Wpisana"). */
+/** Where the step length in use comes from: worked out from the height, measured with GPS, or typed. */
 enum class StrideSource { HEIGHT, GPS, TYPED }
 
 /**

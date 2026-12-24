@@ -209,4 +209,11 @@ object Recorder {
      * or not at all – the phone gets the steps by the quarter.
      */
     fun keptFrom(nowMinute: Long): Long = quarterOf(nowMinute - KEPT_DAYS * 24 * 60)
+
+    /**
+     * Before which minute what was kept goes: what is older than [keptFrom] and no longer among the last days there is
+     * anything of ([firstOfKeptDays]; null: there are fewer than those, and nothing goes). By the clock alone a watch
+     * set a month ahead by mistake would lose everything at its next step (review).
+     */
+    fun forgetBefore(keptFrom: Long, firstOfKeptDays: Long?): Long? = firstOfKeptDays?.let { minOf(it, keptFrom) }
 }

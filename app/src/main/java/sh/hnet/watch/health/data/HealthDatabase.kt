@@ -96,8 +96,8 @@ data class Sent(
  * One row: when the phone last took anything (the wall clock's milliseconds), for "Przesłano: dziś, 10:40", and which
  * phone that was, as the bridge names it ([phone]: a digest of the phone's key) – [Sent] is what that phone has, and
  * another phone starts with nothing taken.
- * [kinds]: the kinds of data the phone took then ([Kinds]): a phone that takes a kind more gets everything again,
- * for that kind's sake.
+ * [kinds]: the kinds of data the phone took then ([Kinds]): a phone that takes a kind more gets what is kept of that
+ * kind, from the beginning ([StepDao.forPhone]).
  */
 @Entity(tableName = "sync")
 data class Sync(@PrimaryKey val id: Int = 0, val takenAt: Long, val phone: String, @ColumnInfo(defaultValue = "1") val kinds: Int = Kinds.STEPS)
@@ -195,6 +195,13 @@ interface StepDao {
 
     @Query("DELETE FROM minute WHERE minute < :before")
     suspend fun forgetMinutesBefore(before: Long)
+
+    @Query("SELECT MIN(minute) FROM minute")
+    suspend fun firstMinute(): Long?
+
+    /** The first minute (UTC) of the oldest among the last [Recorder.KEPT_DAYS] days that have minutes; null: there are fewer. */
+    @Query("SELECT minute / 1440 * 1440 FROM minute GROUP BY minute / 1440 ORDER BY minute / 1440 DESC LIMIT 1 OFFSET ${Recorder.KEPT_DAYS - 1}")
+    suspend fun firstOfKeptDays(): Long?
 
     /** The minutes from [from] up to, not with, [until], in order. */
     @Query("SELECT * FROM minute WHERE minute >= :from AND minute < :until ORDER BY minute")
@@ -448,11 +455,14 @@ interface StepDao {
             put(Congrats.marked(row))
         }
         if (ledger != null) put(ledger)
-        forgetMinutesBefore(forgetBefore)
-        // What the phone took of minutes no longer kept has nothing left to be compared with. [forgetBefore] is a
+        // Looked at only when something is old enough to go
+        val before = if ((firstMinute() ?: forgetBefore) < forgetBefore) Recorder.forgetBefore(forgetBefore, firstOfKeptDays()) else forgetBefore
+        if (before == null) return earned
+        forgetMinutesBefore(before)
+        // What the phone took of minutes no longer kept has nothing left to be compared with. [before] is a
         // quarter's first minute: a quarter goes whole, or it would be the phone's to get again, shrunken (review)
-        forgetSentBefore(forgetBefore)
-        forgetHeartBefore(forgetBefore)
+        forgetSentBefore(before)
+        forgetHeartBefore(before)
         return earned
     }
 }
@@ -482,6 +492,13 @@ interface HeartDao {
     @Query("DELETE FROM heart WHERE at < :before * 60")
     suspend fun forgetBefore(before: Long)
 
+    @Query("SELECT MIN(at) / 60 FROM heart")
+    suspend fun firstMinute(): Long?
+
+    /** As [StepDao.firstOfKeptDays], of the days with measurements. */
+    @Query("SELECT at / 86400 * 1440 FROM heart GROUP BY at / 86400 ORDER BY at / 86400 DESC LIMIT 1 OFFSET ${Recorder.KEPT_DAYS - 1}")
+    suspend fun firstOfKeptDays(): Long?
+
     /** Adds a measurement, and works its day out anew from all the day has in [zone] ([HeartRule.day]). [forgetBefore]: the first minute still kept. */
     @Transaction
     suspend fun add(heart: Heart, zone: ZoneId, forgetBefore: Long) {
@@ -489,7 +506,7 @@ interface HeartDao {
         val day = Recorder.dayOf(heart.at / 60, zone)
         val minutes = Recorder.minutesOf(day, zone)
         HeartRule.day(day, measured(minutes.first * 60, (minutes.last + 1) * 60), day(day))?.let { put(it) }
-        forgetBefore(forgetBefore)
+        if ((firstMinute() ?: forgetBefore) < forgetBefore) Recorder.forgetBefore(forgetBefore, firstOfKeptDays())?.let { forgetBefore(it) }
     }
 }
 

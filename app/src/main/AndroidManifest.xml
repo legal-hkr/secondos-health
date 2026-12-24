@@ -6,22 +6,24 @@
          (secondos-vendor/apps/health, default-permissions) – a watch has nobody to ask before its first step. -->
     <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
 
-    <!-- The step length is measured with GPS (LOGIKA §5): of a position only its speed is read. The process is
-         persistent, so "while in use" is all it needs: no background location. Coarse beside fine, as the platform
-         asks of whoever asks for fine. -->
+    <!-- A workout's route, distance and speed: kept with the workout until it is deleted, and sent to the paired phone
+         when that takes health data. Also the step length, measured with GPS (LOGIKA §5): there only a position's speed
+         is read, and nothing of it kept. Only while the watch's Location is on. The process is persistent, so "while in
+         use" is all it needs: no background location. Coarse beside fine, as the platform asks of whoever asks for fine. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
-    <!-- The heart rate, now and then (design SPEC §3.6): the optical sensor on the watch's back. Granted by the system
-         image, as the steps are. The process is persistent: it may read the sensor also while nobody looks. -->
+    <!-- The heart rate, now and then (design SPEC §3.6) and all through a workout: the optical sensor on the watch's
+         back. Granted by the system image, as the steps are. The process is persistent: it may read the sensor also
+         while nobody looks. -->
     <uses-permission android:name="android.permission.BODY_SENSORS" />
 
     <!-- Whether what the watch measured goes to the phone – a phone is paired, the watch's switch is on –, from the
          bridge (sh.hnet.watch.bridge), for the settings' row "Telefon". Signature: the SecondOS apps only. -->
     <uses-permission android:name="sh.hnet.watch.permission.BRIDGE" />
 
-    <!-- An attempt to measure the step length holds the watch awake for its six minutes at most: the app's own
-         clock, which turns GPS off again, runs only while the watch is awake. -->
+    <!-- Awake while it measures: a workout with GPS (positions reach only a watch that is awake), a workout on the
+         always-on screen, the heart rate (under a minute), an attempt to measure the step length (six minutes at most). -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- The short stir of the move reminder and of its hour's "Godzina zaliczona", which have no notification -->
     <uses-permission android:name="android.permission.VIBRATE" />
@@ -48,9 +50,6 @@
         android:name="sh.hnet.watch.permission.HEALTH"
         android:protectionLevel="signature" />
 
-    <!-- Persistent: the step counter counts only while someone listens, so this process listens from the watch's
-         start. Direct boot aware: on a watch with a PIN that is before the first unlock – steps are held in memory
-         until the storage opens, nothing of them is written where it is readable before. -->
     <queries>
         <!-- The name of a player installed on the watch, over what it plays beside a workout: without this Android
              hides the apps a person installed from this one -->
@@ -60,6 +59,9 @@
         </intent>
     </queries>
 
+    <!-- Persistent: the step counter counts only while someone listens, so this process listens from the watch's
+         start. Direct boot aware: on a watch with a PIN that is before the first unlock – steps are held in memory
+         until the storage opens, nothing of them is written where it is readable before. -->
     <application
         android:name=".HealthApplication"
         android:allowBackup="false"

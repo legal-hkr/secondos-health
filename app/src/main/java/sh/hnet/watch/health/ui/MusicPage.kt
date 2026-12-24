@@ -75,12 +75,13 @@ import sh.hnet.watch.health.media.PlaybackInfo
  * place of the design's last page under them, there only while something plays – SPEC §4.4): the launcher's playback
  * screen as a page, the very same (owner; its `ui/PlaybackScreen`) – what the phone, or a player on the watch, plays,
  * over its cover, previous, play or pause and next, the time and the progress along the edge. The crown, which has
- * nothing to turn here, changes the volume. [music]: null while nothing is played.
+ * nothing to turn here, changes the volume. [music]: null while nothing is played. [shown]: it is the page looked at;
+ * kept ready out of sight beside the workout, it counts nothing and nothing moves on it.
  */
 @Composable
-fun MusicPage(playback: Playback, music: PlaybackInfo?) {
+fun MusicPage(playback: Playback, music: PlaybackInfo?, shown: Boolean) {
     val latest by rememberUpdatedState(music)
-    val position = if (music != null) rememberPosition(music) else 0
+    val position = if (music != null) rememberPosition(music, shown) else 0
     // The crown: the volume, one step a notch's worth; its indicator shows while turning and for a moment after
     var turned by remember { mutableFloatStateOf(0f) }
     var volumeTouched by remember { mutableLongStateOf(0L) }
@@ -111,7 +112,7 @@ fun MusicPage(playback: Playback, music: PlaybackInfo?) {
     ) {
         music?.cover?.let { Cover(it) }
         ScreenScaffold(timeText = { HealthTimeText() }) {
-            if (music == null) Silence() else Player(music, position, playback)
+            if (music == null) Silence() else Player(music, position, playback, shown)
         }
         if (volumeShown && music != null && music.volumeMax > 0) {
             val description = stringResource(R.string.playback_volume)
@@ -136,7 +137,7 @@ private fun Silence() {
 }
 
 @Composable
-private fun Player(music: PlaybackInfo, position: Long, playback: Playback) {
+private fun Player(music: PlaybackInfo, position: Long, playback: Playback, shown: Boolean) {
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         // The lines of text keep clear of the round edge; the controls take the screen's width, which they need
         Row(Modifier.padding(horizontal = TEXT_MARGIN), verticalAlignment = Alignment.CenterVertically) {
@@ -151,7 +152,7 @@ private fun Player(music: PlaybackInfo, position: Long, playback: Playback) {
                 Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 4.dp))
             }
         }
-        Text(music.title.orEmpty(), Modifier.padding(horizontal = TEXT_MARGIN).titleMarquee(), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground, maxLines = 1)
+        Text(music.title.orEmpty(), Modifier.padding(horizontal = TEXT_MARGIN).titleMarquee(moves = shown), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground, maxLines = 1)
         Text(
             if (music.phoneAway) stringResource(R.string.phone_not_connected) else music.artist.orEmpty(),
             Modifier.padding(horizontal = TEXT_MARGIN),
@@ -167,7 +168,7 @@ private fun Player(music: PlaybackInfo, position: Long, playback: Playback) {
             IconButton(onClick = playback::previous, enabled = music.canPrevious) {
                 Icon(painterResource(R.drawable.ic_skip_previous), contentDescription = stringResource(R.string.playback_previous))
             }
-            PlayPauseButton(music, playback)
+            PlayPauseButton(music, playback, moves = shown)
             IconButton(onClick = playback::next, enabled = music.canNext) {
                 Icon(painterResource(R.drawable.ic_skip_next), contentDescription = stringResource(R.string.playback_next))
             }
@@ -185,14 +186,14 @@ private fun Player(music: PlaybackInfo, position: Long, playback: Playback) {
 
 /** Where the playback is, on whole seconds of its own while the screen is on. */
 @Composable
-private fun rememberPosition(music: PlaybackInfo): Long {
+private fun rememberPosition(music: PlaybackInfo, shown: Boolean): Long {
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     val lifecycle = LocalLifecycleOwner.current
-    LaunchedEffect(music, lifecycle) {
+    LaunchedEffect(music, shown, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             now = SystemClock.elapsedRealtime()
             // Nothing to count without a length, nor at the end, where the position stands still
-            while (music.playing && music.duration > 0) {
+            while (music.playing && shown && music.duration > 0) {
                 val position = music.positionAt(now)
                 if (position >= music.duration) break
                 delay(((1000 - position % 1000) / music.speed).toLong().coerceIn(50, 1000))
@@ -228,7 +229,7 @@ private fun Modifier.blackRim(): Modifier = drawWithContent {
 
 /** Play or pause, as the launcher's playback screen has it: Wear M3's toggle, a circle while playing and the theme's medium shape while paused; while the playback starts up, the indeterminate indicator in place of the icon. */
 @Composable
-private fun PlayPauseButton(music: PlaybackInfo, playback: Playback) {
+private fun PlayPauseButton(music: PlaybackInfo, playback: Playback, moves: Boolean) {
     val playing = music.playing || music.buffering
     val label = stringResource(if (playing) R.string.playback_pause else R.string.playback_play)
     val primary = MaterialTheme.colorScheme.primary
@@ -241,7 +242,7 @@ private fun PlayPauseButton(music: PlaybackInfo, playback: Playback) {
         colors = IconToggleButtonDefaults.colors(checkedContainerColor = primary, checkedContentColor = onPrimary, uncheckedContainerColor = primary, uncheckedContentColor = onPrimary),
         shapes = IconToggleButtonDefaults.variantAnimatedShapes(uncheckedShape = MaterialTheme.shapes.medium, checkedShape = CircleShape),
     ) {
-        if (music.buffering) {
+        if (music.buffering && moves) {
             CircularProgressIndicator(Modifier.size(IconToggleButtonDefaults.LargeIconSize))
         } else {
             Icon(painterResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play_arrow), contentDescription = null, modifier = Modifier.size(IconToggleButtonDefaults.LargeIconSize))
@@ -253,10 +254,11 @@ private fun PlayPauseButton(music: PlaybackInfo, playback: Playback) {
  * A title's scrolling when it is too long for its line, with both ends fading out over [TITLE_FADE] instead of being
  * cut – the family's, from Music's player and the launcher's playback screen (`titleMarquee`): the fade at the start
  * lies in the margin before the text, so a title at rest stays whole. A title that fits its line doesn't scroll and
- * isn't faded, and nothing is drawn again while it rests.
+ * isn't faded, and nothing is drawn again while it rests. [moves]: false while nobody sees it – a title that scrolls
+ * asks for every frame, its pauses and a page out of sight included.
  */
 @Composable
-private fun Modifier.titleMarquee(): Modifier {
+private fun Modifier.titleMarquee(moves: Boolean): Modifier {
     // A title that fits doesn't scroll, so its ends stay sharp. Written while measuring and read while drawing only.
     var scrolls by remember { mutableStateOf(false) }
     return this
@@ -284,7 +286,7 @@ private fun Modifier.titleMarquee(): Modifier {
                 blendMode = BlendMode.DstIn,
             )
         }
-        .basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = TITLE_PAUSE_MS, initialDelayMillis = TITLE_PAUSE_MS)
+        .basicMarquee(iterations = if (moves) Int.MAX_VALUE else 0, repeatDelayMillis = TITLE_PAUSE_MS, initialDelayMillis = TITLE_PAUSE_MS)
         .padding(start = TITLE_FADE)
 }
 

@@ -284,3 +284,11 @@ fun SuccessPopup(visible: Boolean, text: String, onDismiss: () -> Unit) {
         ConfirmationDialogDefaults.SuccessIcon()
     }
 }
+
+/** It couldn't be deleted: the sign of something gone wrong, no words (there is nothing the user could do about it). */
+@Composable
+fun FailureSign(visible: Boolean, onDismiss: () -> Unit) {
+    ConfirmationDialog(visible = visible, onDismissRequest = onDismiss, text = null, colors = ConfirmationDialogDefaults.failureColors()) {
+        ConfirmationDialogDefaults.GenericFailureIcon()
+    }
+}

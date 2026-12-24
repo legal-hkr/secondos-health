@@ -174,7 +174,7 @@ fun WorkoutScreen(session: Session, greatest: Int?, workouts: Workouts, onFinish
     }
     SidePages(sides, onFinish) { side ->
         // Nothing of it until the sessions were looked at: "nothing is playing" would flash before what is
-        if (side == SIDE_MUSIC) music?.let { MusicPage(playback, it.playback) } else WorkoutPages(session, time, pages, pager, zone, workouts)
+        if (side == SIDE_MUSIC) music?.let { MusicPage(playback, it.playback, shown = sides.currentPage == SIDE_MUSIC) } else WorkoutPages(session, time, pages, pager, zone, workouts)
     }
 }
 
