@@ -56,6 +56,7 @@ import sh.hnet.watch.health.provider.OptionsProvider
 import sh.hnet.watch.health.steps.StepLedger
 import sh.hnet.watch.health.steps.StepReading
 import sh.hnet.watch.health.steps.StepSensor
+import sh.hnet.watch.health.tile.WorkoutTile
 import sh.hnet.watch.health.steps.MinuteSteps
 import sh.hnet.watch.health.workout.Motion
 import sh.hnet.watch.health.workout.Workouts
@@ -227,7 +228,9 @@ class HealthApplication : Application() {
             moveReminder = MoveReminder(this@HealthApplication, opened, wrist).also { it.start() }
             heartRate = HeartRate(this@HealthApplication, opened, wrist).also { it.start() }
             // Before the first steps are written: a workout the app stopped in the middle of has its part in them
-            openedWorkouts.value = Workouts(this@HealthApplication, opened).also { it.start() }
+            val workouts = Workouts(this@HealthApplication, opened).also { it.start() }
+            openedWorkouts.value = workouts
+            scope.launch { WorkoutTile.follow(this@HealthApplication, workouts) }
             record(opened)
         }
     }

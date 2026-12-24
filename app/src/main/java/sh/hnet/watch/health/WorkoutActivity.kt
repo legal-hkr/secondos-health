@@ -34,6 +34,8 @@ class WorkoutActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as HealthApplication
+        // Not again when the activity is only recreated
+        if (savedInstanceState == null && intent.getBooleanExtra(EXTRA_STRENGTH, false)) navigation.startAnew(app.workouts?.session?.value, atStrength = true)
         setContent {
             HealthTheme { WorkoutNav(navigation, app, onFinish = ::finish) }
         }
@@ -45,11 +47,16 @@ class WorkoutActivity : ComponentActivity() {
         }
     }
 
-    /** Opened again – from the app list, the face, the notification: at the workout, or anew (owner's D126). */
+    /** Opened again – from the app list, the face, the notification, the tile: at the workout, or anew (owner's D126). */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        navigation.startAnew((application as HealthApplication).workouts?.session?.value)
+        navigation.startAnew((application as HealthApplication).workouts?.session?.value, atStrength = intent.getBooleanExtra(EXTRA_STRENGTH, false))
+    }
+
+    companion object {
+        /** Open at the strength training's page: asked for by the tile ([sh.hnet.watch.health.tile.WorkoutTile]). Any app may ask, it only opens the page. */
+        const val EXTRA_STRENGTH = "sh.hnet.watch.health.extra.STRENGTH"
     }
 }
 
@@ -90,8 +97,12 @@ class WorkoutNavigation : ViewModel() {
     /** What the strength training was last set to on its pages, before the profile has it; null: nothing since they were opened. */
     var strength by mutableStateOf<StrengthChoice?>(null)
 
+    /** The workout that was over as another was asked for: its summary doesn't come up any more. */
+    private var past: Long? = null
+
     /** The workout has begun, runs, is over: its screen comes with it. Told of when its phase changes. */
     fun follow(session: Session?) {
+        if (session?.phase != Phase.ENDED) past = null
         when (session?.phase) {
             // Over the page it was begun on: given up, the countdown leads back there
             Phase.COUNTDOWN -> {
@@ -99,7 +110,7 @@ class WorkoutNavigation : ViewModel() {
                 show(*(from.ifEmpty { listOf(WorkoutRoute.Kinds) } + WorkoutRoute.Countdown).toTypedArray())
             }
             Phase.RUNNING, Phase.PAUSED -> show(WorkoutRoute.During)
-            Phase.ENDED -> show(WorkoutRoute.Kinds, WorkoutRoute.Summary(session.id, kept = false))
+            Phase.ENDED -> if (session.id != past) show(WorkoutRoute.Kinds, WorkoutRoute.Summary(session.id, kept = false))
             // Written down for good, or never begun: what else is open stays
             null -> when {
                 backStack.isEmpty() || backStack.last() == WorkoutRoute.During -> show(WorkoutRoute.Kinds)
@@ -108,8 +119,16 @@ class WorkoutNavigation : ViewModel() {
         }
     }
 
-    fun startAnew(session: Session?) {
-        if (session == null) show(WorkoutRoute.Kinds) else follow(session)
+    /** Trening opened again; [atStrength]: for the strength training's page, unless there is a workout under way. */
+    fun startAnew(session: Session?, atStrength: Boolean) {
+        when {
+            atStrength && (session == null || session.phase == Phase.ENDED) -> {
+                past = session?.id
+                show(WorkoutRoute.Kinds, WorkoutRoute.Strength)
+            }
+            session == null -> show(WorkoutRoute.Kinds)
+            else -> follow(session)
+        }
         starts++
     }
 

@@ -64,7 +64,7 @@ fun WorkoutNav(navigation: WorkoutNavigation, app: HealthApplication, onFinish: 
     }
     val moment = rememberMoment()
     val profile = rememberProfile(store)
-    val recent by remember(store) { store.database.workouts().observeKinds(RECENT) }.collectAsStateWithLifecycle(initialValue = null)
+    val recent by remember(store) { store.database.workouts().observeKinds(WorkoutKind.RECENT) }.collectAsStateWithLifecycle(initialValue = null)
     val all by remember(store) { store.database.workouts().observeAll() }.collectAsStateWithLifecycle(initialValue = null)
     val kinds = recent
     val history = all
@@ -165,6 +165,3 @@ private fun Lasting(session: Session?, its: (Session) -> Boolean, content: @Comp
 
 @Composable
 private fun Black() = Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
-
-/** How many of the kinds used last come first (design SPEC §4.1). */
-private const val RECENT = 3

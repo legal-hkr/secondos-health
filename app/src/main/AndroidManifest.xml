@@ -143,6 +143,22 @@
                 android:resource="@drawable/tile_day_preview" />
         </service>
 
+        <!-- Trening's tile, the same way: it begins a workout, and leads to the one under way -->
+        <service
+            android:name=".tile.WorkoutTile"
+            android:directBootAware="false"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_workout"
+            android:label="@string/app_workout"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter>
+                <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" />
+            </intent-filter>
+            <meta-data
+                android:name="androidx.wear.tiles.PREVIEW"
+                android:resource="@drawable/tile_workout_preview" />
+        </service>
+
         <!-- The moment of congratulation for a goal reached (design SPEC §3.4): the app shows it itself, over whatever is on
              screen. In a task of its own, which is never listed and keeps nothing: it brings nothing of Zdrowie
              forward and leaves nothing behind. -->

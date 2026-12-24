@@ -120,5 +120,11 @@ enum class WorkoutKind(
     companion object {
         /** The kind [key] stands for; a key this version doesn't know – written by a later one – is "Inny". */
         fun of(key: String): WorkoutKind = entries.firstOrNull { it.key == key } ?: OTHER
+
+        /** How many of the kinds used last come first (design SPEC §4.1). */
+        const val RECENT = 3
+
+        /** All the kinds, those used last ([recent], by their keys) before the others. */
+        fun usedFirst(recent: List<String>): List<WorkoutKind> = recent.map(::of).distinct().let { first -> first + (entries - first.toSet()) }
     }
 }

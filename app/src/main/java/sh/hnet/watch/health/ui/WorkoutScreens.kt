@@ -89,7 +89,7 @@ import sh.hnet.watch.health.workout.Workouts
  */
 @Composable
 fun KindsScreen(recent: List<String>, onKind: (WorkoutKind) -> Unit, onSettings: () -> Unit, onHistory: () -> Unit) {
-    val kinds = remember(recent) { recent.map { WorkoutKind.of(it) }.distinct().let { first -> first + (WorkoutKind.entries - first.toSet()) } }
+    val kinds = remember(recent) { WorkoutKind.usedFirst(recent) }
     val accent = colorResource(R.color.workout_accent)
     HealthList(
         stringResource(R.string.app_workout),

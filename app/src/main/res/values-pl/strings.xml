@@ -135,6 +135,10 @@
     <string name="button_finish">Zakończ</string>
     <string name="button_resume">Wznów</string>
     <string name="label_paused">Wstrzymany</string>
+    <!-- Trening's tile (tiles SPEC §2.3): the way to all the kinds, when the workout under way began ("9:12"), the way to it -->
+    <string name="button_all_kinds">Wszystkie</string>
+    <string name="label_started_at">Rozpoczęto: %s</string>
+    <string name="button_open">Otwórz</string>
     <string name="label_zone">Strefa %d</string>
     <string name="label_pace">Tempo</string>
     <string name="label_speed">Prędkość</string>
