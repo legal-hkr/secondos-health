@@ -7,6 +7,8 @@ lifecycle = "2.11.1"
 composeBom = "2026.12.00"
 wearCompose = "1.7.2"
 watchface = "1.3.0"
+tiles = "1.6.2"
+protolayout = "1.4.2"
 graphicsShapes = "1.1.0"
 navigation3 = "1.2.2"
 coroutines = "1.11.0"
@@ -30,6 +32,9 @@ wear-compose-material3 = { group = "androidx.wear.compose", name = "compose-mate
 wear-compose-foundation = { group = "androidx.wear.compose", name = "compose-foundation", version.ref = "wearCompose" }
 wear-compose-navigation3 = { group = "androidx.wear.compose", name = "compose-navigation3", version.ref = "wearCompose" }
 watchface-complications-data-source = { group = "androidx.wear.watchface", name = "watchface-complications-data-source", version.ref = "watchface" }
+tiles = { group = "androidx.wear.tiles", name = "tiles", version.ref = "tiles" }
+protolayout = { group = "androidx.wear.protolayout", name = "protolayout", version.ref = "protolayout" }
+protolayout-material3 = { group = "androidx.wear.protolayout", name = "protolayout-material3", version.ref = "protolayout" }
 graphics-shapes = { group = "androidx.graphics", name = "graphics-shapes", version.ref = "graphicsShapes" }
 navigation3-runtime = { group = "androidx.navigation3", name = "navigation3-runtime", version.ref = "navigation3" }
 navigation3-ui = { group = "androidx.navigation3", name = "navigation3-ui", version.ref = "navigation3" }

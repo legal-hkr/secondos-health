@@ -56,6 +56,8 @@ import kotlin.math.sin
  * downward from its; in the middle the steps and, under them, the energy and the hours on the move. A goal reached
  * closes its arc and puts its icon in a circle of the goal's color.
  *
+ * The card beside the watch face shows the same dial, laid out anew in `tile/DayTile.kt`: what changes here changes there.
+ *
  * Built from Wear's own indicators laid over each other; only the icon at the arc's start is placed here. Their
  * lambdas must read state: the indicators follow what a lambda reads, not the lambda itself (review).
  *

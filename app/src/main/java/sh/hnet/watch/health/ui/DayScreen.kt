@@ -66,8 +66,8 @@ private fun PicturePage(today: Today) {
     ScreenScaffold(timeText = {}) {
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
             DayDial(
-                progress = if (today.goal > 0) today.steps.toFloat() / today.goal else 0f,
-                energyProgress = if (today.energyGoal > 0) today.energy.toFloat() / (today.energyGoal * Energy.CAL_PER_KCAL) else 0f,
+                progress = today.stepsDone,
+                energyProgress = today.energyDone,
                 segments = today.hoursGoal,
                 hours = today.hours.size,
                 description = stringResource(

@@ -125,6 +125,24 @@
                 android:value="0" />
         </service>
 
+        <!-- The day's dial as a tile of Wear's, bound by whoever shows tiles – on SecondOS the launcher, as a card beside
+             the watch face – under the permission Wear's tiles are protected with. Not before the first unlock. -->
+        <service
+            android:name=".tile.DayTile"
+            android:directBootAware="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/app_health"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter>
+                <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" />
+            </intent-filter>
+            <!-- How the tile looks, for whoever offers it to be chosen: a picture of it, one for each language, since there are words on it -->
+            <meta-data
+                android:name="androidx.wear.tiles.PREVIEW"
+                android:resource="@drawable/tile_day_preview" />
+        </service>
+
         <!-- The moment of congratulation for a goal reached (design SPEC §3.4): the app shows it itself, over whatever is on
              screen. In a task of its own, which is never listed and keeps nothing: it brings nothing of Zdrowie
              forward and leaves nothing behind. -->
