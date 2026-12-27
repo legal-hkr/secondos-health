@@ -22,7 +22,9 @@ object Stir {
 
     private fun stir(context: Context, ms: Long) {
         val vibrator = context.getSystemService(Vibrator::class.java) ?: return
-        val effect = VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE)
+        // A pattern of one stir, as a notification's, not a one-shot: Android 11 keeps the watch awake until a pattern
+        // is over, but not for a one-shot – a watch that fell asleep meanwhile went on stirring until it next woke
+        val effect = VibrationEffect.createWaveform(longArrayOf(0, ms), -1)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             vibrator.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_NOTIFICATION))
         } else {
