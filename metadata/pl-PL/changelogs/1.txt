@@ -1,0 +1,13 @@
+v0.1.0
+
+Pierwsza wersja:
+- Zdrowie: kroki, dystans, kalorie spalone w ruchu i godziny w ruchu, z trzema celami dziennymi
+- Tętno mierzone co 10, 30 lub 60 minut albo na życzenie oraz tętno spoczynkowe
+- Wszystkie pomiary z dzisiaj, z 7 i z 30 dni
+- Długość kroku zmierzona z GPS, oszacowana na podstawie wzrostu albo wpisana ręcznie
+- Gratulacje za osiągnięty cel i przypomnienia o ruchu
+- Trening: 13 rodzajów aktywności, GPS, tętno, autopauza, podsumowania i historia
+- Trening siłowy z seriami, powtórzeniami i przerwami
+- Sterowanie muzyką podczas treningu
+- Kroki na tarczach zegarka oraz kafelki z postępem dnia i treningami
+- Pomiary zapisywane w Health Connect przez aplikację SecondOS w telefonie

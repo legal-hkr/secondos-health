@@ -1,0 +1,13 @@
+v0.1.0
+
+First version:
+- Health: steps, distance, active energy and hours on the move, with three daily goals
+- Heart rate measured every 10, 30 or 60 minutes or on request, and resting heart rate
+- Every measurement for today, 7 days and 30 days
+- Step length measured with GPS, estimated from height or typed in
+- Congratulations on reaching a goal, and move reminders
+- Workout: 13 activities, GPS, heart rate, auto-pause, summaries and history
+- Strength training with sets, repetitions and rests
+- Music controls during a workout
+- Steps on watch faces, and tiles with the day’s progress and workouts
+- Measurements saved to Health Connect through the SecondOS app on the phone
